@@ -200,6 +200,11 @@
 <dialog id="dMap"><div class="dlg">
   <h2>Match the columns</h2>
   <p class="hint">Tell the app which column holds what. It remembers your choice for next time. The file stays on this device: nothing is uploaded.</p>
+  <fieldset><legend>Filters</legend><div class="form">
+    <label>Keep only project<small>Blank = all projects</small><input id="mProj" placeholder="880011"></label>
+    <label>Keep only workstations starting with<small>Comma separated. Blank = all</small><input id="mPrefix"></label>
+    <label>Unit pattern (optional)<small>Pulls the unit out of a longer value, e.g. <code>V\d+</code> or <code>^(.{6})</code>. Blank = use whole value</small><input id="mUnitPat"></label>
+  </div></fieldset>
   <div class="form" id="mapForm"></div>
   <p class="hint" id="mapInfo" style="margin-top:12px"></p>
   <div class="err" id="mapErr"></div>
@@ -226,8 +231,8 @@
     <label>Hold if the previous unit still has more than (% of feeder work left)<input type="number" id="sAbsorb" min="0" max="100"></label>
   </div></fieldset>
   <fieldset><legend>Data</legend><div class="form">
-    <label>Data date<small>Leave blank to use today</small><input type="date" id="sDate"></label>
-    <label>Only these resource prefixes<small>Comma separated, e.g. 20S_, 20U_, 20F_. Blank = all</small><input id="sPrefix"></label>
+    <label>Data date<small>Leave blank to use the export’s TIME_NOW date (or today)</small><input type="date" id="sDate"></label>
+    <label>Only these workstation prefixes<small>Comma separated, e.g. 20S_, 20U_, 20F_. Blank = all. (Project filter is set when you open an export.)</small><input id="sPrefix"></label>
     <label style="align-content:start">Merge crews (/1, /2) into one station<input type="checkbox" id="sCrew" style="width:auto"></label>
   </div>
   <label style="display:grid;gap:4px;margin-top:12px;font-size:.8rem;font-weight:600;color:var(--ink-soft)">Drum sequence: units in the order blast &amp; paint takes them, one per line<small style="font-weight:400;color:var(--muted)">Filled in automatically from planned dates. Reorder if the plan differs. Completed units drop off.</small><textarea id="sSeq"></textarea></label>
@@ -238,7 +243,7 @@
 <!-- Stations -->
 <dialog id="dSt"><div class="dlg">
   <h2>Stations &amp; capacity</h2>
-  <p class="hint">Heads × shifts × <b id="stHph"></b> h gives weekly capacity. Type an override where you know the real figure (e.g. a weekly hours target). "Buffer" marks laydown or rack areas. "Unit line" marks stations pulled directly by the drum. Owner is who gets told when the station breaks flow.</p>
+  <p class="hint">Heads × shifts × <b id="stHph"></b> h gives weekly capacity. Type an override where you know the real figure (e.g. a weekly hours target). "Buffer" marks laydown or rack areas. "Unit line" marks stations pulled directly by the drum. Owner is who gets told when the station breaks flow. Leave it blank to use the supervisor named on most of that station’s open job cards.</p>
   <div class="tablewrap"><table class="edit" id="stTable"></table></div>
   <p class="hint" style="margin-top:10px">This setup is saved on this device only. Use export/import to move it to another PC. Keep it off GitHub if it holds real codes.</p>
   <div class="foot">
@@ -295,7 +300,7 @@ const DRUM_BOX={x:905,y:55,w:88,h:340};
 function defaultConfig(){
   return {hoursPerHead:28.5,dataDate:'',prefixFilter:'',stripCrew:true,
     drum:{name:'Blast & paint',pulseDays:20,firstDate:iso(addD(new Date(),14)),ulStations:5,slaDays:2},
-    queueAmber:2,queueRed:4,ropeWeeks:6,absorbPct:50,sequence:[],mapping:null,
+    queueAmber:2,queueRed:4,ropeWeeks:6,absorbPct:50,sequence:[],mapping:null,projectFilter:'880011',unitPattern:'',
     stations:JSON.parse(JSON.stringify(SAMPLE_STATIONS))};
 }
 function loadCfg(){
@@ -339,11 +344,11 @@ function buildSample(){
 }
 
 /* ---------- compute ---------- */
-const today=()=>data.kind!=='sample'&&cfg.dataDate?fromIso(cfg.dataDate):d0(new Date());
+const today=()=>data.kind==='sample'?d0(new Date()):cfg.dataDate?fromIso(cfg.dataDate):(data.asAt||d0(new Date()));
 const seqArr=()=>data.kind==='sample'?data.seq:cfg.sequence;
 const baseCode=c=>{c=String(c).trim();return cfg.stripCrew?c.replace(/\s*\/\s*\d+$/,''):c};
 const splitRes=r=>String(r||'').split(/[,;|]+/).map(s=>s.trim()).filter(Boolean).map(baseCode);
-function passPrefix(c){const p=(cfg.prefixFilter||'').split(',').map(s=>s.trim()).filter(Boolean);return !p.length||p.some(x=>c.toUpperCase().startsWith(x.toUpperCase()))}
+function passPrefix(c){if(data.kind==='sample')return true;const p=(cfg.prefixFilter||'').split(',').map(s=>s.trim()).filter(Boolean);return !p.length||p.some(x=>c.toUpperCase().startsWith(x.toUpperCase()))}
 function ensureStation(code){
   let s=cfg.stations.find(s=>s.code===code); if(s) return s;
   const n=cfg.stations.filter(s=>s.unplaced).length;
@@ -355,7 +360,7 @@ const capOf=s=>s.kind==='buffer'?0:(+s.cap>0?+s.cap:(+s.heads||0)*(+s.shifts||0)
 function compute(){
   const T=today(), P=Math.max(1,+cfg.drum.pulseDays||20), rope=(+cfg.ropeWeeks||0)*7;
   const S={}; let added=false;
-  const getS=c=>{if(!S[c]){const s=ensureStation(c);if(s.unplaced)added=true;S[c]={s,rem:0,held:0,budget:0,open:[],all:[],units:new Set(),noProg:0}}return S[c]};
+  const getS=c=>{if(!S[c]){const s=ensureStation(c);if(s.unplaced)added=true;S[c]={s,rem:0,held:0,budget:0,open:[],all:[],units:new Set(),noProg:0,sup:{}}}return S[c]};
   cfg.stations.forEach(s=>getS(s.code));
   const U={};
   for(const j of data.jobs){
@@ -364,7 +369,7 @@ function compute(){
     for(const c of codes){
       const st=getS(c), sh=1/codes.length, it={j,rem:rem*sh,budget:j.budget*sh,done:j.budget*sh*Math.min(100,j.pct)/100};
       st.all.push(it); st.budget+=it.budget; if(j.unit) st.units.add(j.unit);
-      if(it.rem>0.01){st.open.push(it);st.rem+=it.rem;if(j.hold)st.held+=it.rem}
+      if(it.rem>0.01){st.open.push(it);st.rem+=it.rem;if(j.hold)st.held+=it.rem;if(j.sup)st.sup[j.sup]=(st.sup[j.sup]||0)+1}
       if(j.actual>0&&j.pct===0&&!j.complete) st.noProg++;
       if(j.unit){
         const a=U[j.unit]||(U[j.unit]={unit:j.unit,feedRem:0,feedBud:0,ulRem:0,ulBud:0,started:false,firstUL:null,first:null,openHrs:0});
@@ -415,8 +420,9 @@ function compute(){
       if(ahead>0.5) issues.push({sev:'warn',type:'Working ahead of pull',text:`${fmtH(ahead)} h already done on ${[...aheadUnits].join(', ')}, which isn’t due for release yet. That's WIP that will sit and flood the floor.`});
       if(st.held>0.5) issues.push({sev:'warn',type:'Held work',text:`${fmtH(st.held)} h on hold-up codes: ${[...new Set(st.open.filter(i=>i.j.hold).map(i=>i.j.hold))].join(', ')}.`});
     }
+    const topSup=Object.entries(st.sup).sort((a,b)=>b[1]-a[1])[0], owner=s.owner||(topSup?topSup[0]:'')||'Unassigned';
     const status=s.kind==='buffer'?'buffer':(!cap&&st.rem>0)?'warn':issues.some(i=>i.sev==='crit')?'crit':issues.length?'warn':(st.budget>0?'good':'idle');
-    return {...st,cap,capDay,items,series,worst,firstBreach,needWk,rate,ahead,q,qRem,issues,status};
+    return {...st,owner,cap,capDay,items,series,worst,firstBreach,needWk,rate,ahead,q,qRem,issues,status};
   });
   const work=stations.filter(x=>x.s.kind!=='buffer'&&x.cap>0&&x.budget>0);
   const constraint=work.slice().sort((a,b)=>b.rate-a.rate)[0]||null;
@@ -440,7 +446,7 @@ function compute(){
 
   // breaks by owner
   const breaks=[];
-  stations.forEach(x=>x.issues.forEach(i=>breaks.push({...i,owner:x.s.owner||'Unassigned',code:x.s.code})));
+  stations.forEach(x=>x.issues.forEach(i=>breaks.push({...i,owner:x.owner,code:x.s.code})));
   units.forEach(u=>{if(u.rel==='crit'||u.rel==='warn')breaks.push({sev:u.rel,type:'Release',text:`${u.unit}: ${u.relTxt}`,owner:'Planning',code:u.unit})});
 
   const noProg=data.jobs.filter(j=>j.actual>0&&j.pct===0&&!j.complete);
@@ -459,7 +465,8 @@ function render(){
   renderSrc();renderChain();renderKpis();renderMap();renderDetail();renderOwners();renderRelease();renderTable();renderTrust();
 }
 function renderSrc(){
-  $('#src').innerHTML=`<span>Data: <b>${esc(data.name)}</b> · ${fmtH(data.rows)} rows</span><span>As at <b>${fmtD(R.T)}</b></span><span>${data.kind==='sample'?pill('warn','Made-up sample. Open an export to use real data'):pill('good','Read on this device only. Nothing uploaded')}</span>`;
+  const st=data.stats;
+  $('#src').innerHTML=`<span>Data: <b>${esc(data.name)}</b> · ${st?`${fmtH(st.read)} rows read → ${fmtH(st.inProj)} in project ${esc(st.projF||'(all)')} → ${fmtH(st.used)} with a workstation and planned hours${st.noRes?` (${fmtH(st.noRes)} had no workstation)`:''}`:fmtH(data.rows)+' rows'}</span><span>As at <b>${fmtD(R.T)}</b></span><span>${data.kind==='sample'?pill('warn','Made-up sample. Open an export to use real data'):pill('good','Read on this device only. Nothing uploaded')}</span>`;
 }
 function renderChain(){
   const T=R.T, P=R.P, u0=R.units[0];
@@ -533,7 +540,7 @@ function renderDetail(){
   if(!x){box.innerHTML='<p class="empty">Tap a station on the map to see its load against capacity, what it owes the unit line, and its open job cards.</p>';return}
   const s=x.s;
   const st=(l,n)=>`<div class="stat"><div class="l">${l}</div><div class="n">${n}</div></div>`;
-  let h=`<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><h2 style="font-family:var(--mono)">${esc(s.code)}</h2><div class="hint" style="margin:0">${esc(s.name)} · ${s.role==='unitline'?'Unit line (pulled by drum)':s.kind==='buffer'?'Buffer / laydown':'Feeder'} · Owner: ${esc(s.owner||'not set')}</div></div>${pill(x.status)}</div>`;
+  let h=`<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><h2 style="font-family:var(--mono)">${esc(s.code)}</h2><div class="hint" style="margin:0">${esc(s.name)} · ${s.role==='unitline'?'Unit line (pulled by drum)':s.kind==='buffer'?'Buffer / laydown':'Feeder'} · Owner: ${esc(x.owner)}${!s.owner&&x.owner!=='Unassigned'?' (from the export)':''}</div></div>${pill(x.status)}</div>`;
   if(s.kind==='buffer'){box.innerHTML=h+`<p class="note">Buffer limits (rack slots, bays) aren’t set yet. In a later version this will show fill against its physical limit.</p>`;return}
   h+=`<div class="stats">${st('Open work (all units)',fmtH(x.rem)+' h')}${st('In front of it now',fmtH(x.qRem)+' h')}${st('On hold',fmtH(x.held)+' h')}${st('Capacity',x.cap?fmtH(x.cap)+' h/wk':'not set')}${st('Weeks queued',x.cap?fmtW(x.q):'–')}${st('Units it serves',x.units.size)}${st('Needed to keep the beat',fmtH(x.needWk)+' h/wk')}${st('Done ahead of pull',fmtH(x.ahead)+' h')}</div>`;
   h+=x.issues.length?`<ul class="msgs">${x.issues.map(i=>`<li>${pill(i.sev,i.type)}<span>${esc(i.text)}</span></li>`).join('')}</ul>`:`<p class="note">Keeping up with the pull from the unit line.</p>`;
@@ -588,7 +595,7 @@ function renderRelease(){
 }
 function renderTable(){
   const rows=R.stations.filter(x=>x.status!=='idle').sort((a,b)=>(sevRank[a.status]-sevRank[b.status])||(b.rate-a.rate));
-  $('#stable').innerHTML=`<thead><tr><th>Station</th><th>Status</th><th class="n">Open h</th><th class="n">Held h</th><th class="n">Capacity h/wk</th><th class="n">Weeks queued</th><th class="n">Beat needs h/wk</th><th class="n">× capacity</th><th class="n">Ahead of pull h</th><th>Owner</th></tr></thead><tbody>${rows.map(x=>`<tr class="click" data-code="${esc(x.s.code)}"><td><b style="font-family:var(--mono)">${esc(x.s.code)}</b><br><span style="color:var(--muted)">${esc(x.s.name)}</span></td><td>${pill(x.status)}</td><td class="n">${fmtH(x.rem)}</td><td class="n">${fmtH(x.held)}</td><td class="n">${x.cap?fmtH(x.cap):'–'}</td><td class="n">${x.cap?fmtW(x.q):'–'}</td><td class="n">${x.s.kind==='buffer'?'–':fmtH(x.needWk)}</td><td class="n">${x.cap&&x.budget?x.rate.toFixed(2):'–'}</td><td class="n">${fmtH(x.ahead)}</td><td>${esc(x.s.owner||'')}</td></tr>`).join('')}</tbody>`;
+  $('#stable').innerHTML=`<thead><tr><th>Station</th><th>Status</th><th class="n">Open h</th><th class="n">Held h</th><th class="n">Capacity h/wk</th><th class="n">Weeks queued</th><th class="n">Beat needs h/wk</th><th class="n">× capacity</th><th class="n">Ahead of pull h</th><th>Owner</th></tr></thead><tbody>${rows.map(x=>`<tr class="click" data-code="${esc(x.s.code)}"><td><b style="font-family:var(--mono)">${esc(x.s.code)}</b><br><span style="color:var(--muted)">${esc(x.s.name)}</span></td><td>${pill(x.status)}</td><td class="n">${fmtH(x.rem)}</td><td class="n">${fmtH(x.held)}</td><td class="n">${x.cap?fmtH(x.cap):'–'}</td><td class="n">${x.cap?fmtW(x.q):'–'}</td><td class="n">${x.s.kind==='buffer'?'–':fmtH(x.needWk)}</td><td class="n">${x.cap&&x.budget?x.rate.toFixed(2):'–'}</td><td class="n">${fmtH(x.ahead)}</td><td>${esc(x.owner==='Unassigned'?'':x.owner)}</td></tr>`).join('')}</tbody>`;
 }
 function renderTrust(){
   const by={}; R.noProg.forEach(j=>splitRes(j.resource).forEach(c=>by[c]=(by[c]||0)+1));
@@ -671,17 +678,20 @@ $('#stImport').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{con
 
 /* ---------- file import ---------- */
 const FIELDS=[
- {k:'job',label:'Job card',req:true,g:/job|card|work ?order|activity|^jc/i},
- {k:'resource',label:'Machine resource / workstation',req:true,g:/machine|resource|work ?station|work ?centre|work ?center/i},
- {k:'budget',label:'Budget / planned hours',req:true,g:/budget|planned ?h|plan ?hrs|^pv|bac|estimate/i},
- {k:'pct',label:'% complete',req:true,g:/%|percent|progress|pct/i},
- {k:'unit',label:'Unit / node',g:/unit|node|block/i},
- {k:'status',label:'Status',g:/status|state/i},
+ {k:'project',label:'Project',exact:['PROJ','PROJECT'],g:/^proj/i},
+ {k:'job',label:'Job card',req:true,exact:['JOB','JOB_CARD','JOB CARD','WO'],g:/job.?card|work.?order|^jc/i},
+ {k:'resource',label:'Workstation (machine resource)',req:true,exact:['MACHINE_RESOURCE','MACHINE RESOURCE','WORKSTATION'],g:/machine|work.?station|work.?cent/i,val:/^\d{2}[A-Z]{0,2}_[A-Z]/i},
+ {k:'budget',label:'Budget / planned hours',req:true,exact:['PLANNED_HOURS','PLANNED_HRS','PLANNED HOURS','BUDGET_HOURS','PLANNED'],g:/planned.?h|budget|^bac$/i},
+ {k:'pct',label:'% complete',req:true,exact:['PROGRESS','PERCENT_COMPLETE','% COMPLETE','PCT_COMPLETE'],g:/percent|%|pct/i},
+ {k:'unit',label:'Unit / node',exact:['UNIT','NODE','UNIT_NODE'],g:/unit|node/i},
+ {k:'status',label:'Status',exact:['STATUS'],g:/^status/i},
  {k:'hold',label:'Hold-up code',g:/hold/i},
- {k:'pStart',label:'Planned start',g:/plan.*start|^start|early start/i},
- {k:'pFinish',label:'Planned finish',g:/plan.*fin|^finish|end|early fin/i},
- {k:'actual',label:'Actual hours',g:/actual ?h|^ac$|booked|actual hrs|^actual$/i},
- {k:'desc',label:'Description',g:/desc/i},
+ {k:'pStart',label:'Planned start',exact:['START_DATE','PLANNED_START'],g:/plan.*start/i},
+ {k:'pFinish',label:'Planned finish',exact:['FINISH_DATE','PLANNED_FINISH'],g:/plan.*fin/i},
+ {k:'actual',label:'Actual hours',exact:['ACTUAL_HOURS','ACTUAL_HRS','ACTUAL HOURS'],g:/actual.?h/i},
+ {k:'sup',label:'Supervisor (becomes the station owner)',exact:['JOB_SUPERVISOR','SUPERVISOR'],g:/supervis/i},
+ {k:'timeNow',label:'Report date (time now)',exact:['TIME_NOW','TIME NOW'],g:/time.?now|report.?date/i},
+ {k:'desc',label:'Description',exact:['JOB_DESC','DESCRIPTION'],g:/desc/i},
 ];
 let pending=null;
 function loadScript(src){return new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>no(new Error('Could not load the spreadsheet reader. Check your internet connection, or save the export as CSV.'));document.head.appendChild(s)})}
@@ -696,19 +706,36 @@ $('#file').onchange=async e=>{
       rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:''}); }
     const hi=rows.findIndex(r=>r.filter(c=>String(c).trim()!=='').length>=3);
     if(hi<0) throw new Error('Couldn’t find a header row in that file.');
-    const headers=rows[hi].map((h,i)=>String(h).trim()||('Column '+(i+1)));
+    const colL=i=>{let s='';i++;while(i){const m=(i-1)%26;s=String.fromCharCode(65+m)+s;i=Math.floor((i-1)/26)}return s};
+    const raw=rows[hi].map(h=>String(h).trim());
+    const headers=raw.map((h,i)=>!h?'Column '+colL(i):raw.indexOf(h)!==raw.lastIndexOf(h)?`${h} (col ${colL(i)})`:h);
     pending={name:f.name,headers,rows:rows.slice(hi+1).filter(r=>r.some(c=>String(c).trim()!==''))};
     openMapping();
   }catch(err){alert(err.message||String(err))}
 };
+function examples(i,n=3){if(i<0)return [];const out=[];for(const r of pending.rows){const v=r[i];const t=v instanceof Date?fmtD(v):String(v??'').trim();if(t&&!out.includes(t)){out.push(t);if(out.length>=n)break}}return out}
+function valueMatch(i,re){let n=0,hit=0;for(const r of pending.rows){const t=String(r[i]??'').trim();if(!t)continue;n++;if(re.test(t))hit++;if(n>=2000)break}return n?hit/n:0}
 function openMapping(){
   const {headers}=pending, used=new Set(), m=cfg.mapping||{};
-  const guess={}; FIELDS.forEach(F=>{let h=m[F.k]&&headers.includes(m[F.k])?m[F.k]:null; if(!h) h=headers.find(x=>!used.has(x)&&F.g.test(x))||''; if(h)used.add(h); guess[F.k]=h});
-  $('#mapForm').innerHTML=FIELDS.map(F=>`<label>${F.label}${F.req?' *':''}<select data-k="${F.k}"><option value="">(none)</option>${headers.map(h=>`<option${h===guess[F.k]?' selected':''}>${esc(h)}</option>`).join('')}</select></label>`).join('');
-  $('#mapInfo').textContent=`${pending.name}: ${pending.rows.length.toLocaleString()} rows, ${headers.length} columns. Fields marked * are needed. Without “Unit / node” the drum timing and release check can’t work.`;
+  const free=h=>h&&!used.has(h);
+  const guess={};
+  FIELDS.forEach(F=>{
+    let h=m[F.k]&&headers.includes(m[F.k])?m[F.k]:'';
+    if(!h&&F.val){let best=0;headers.forEach((x,i)=>{if(!free(x))return;const r=valueMatch(i,F.val);if(r>best&&r>=0.2){best=r;h=x}})}
+    if(!h&&F.exact) for(const e of F.exact){h=headers.find(x=>free(x)&&x.toUpperCase().replace(/ \(COL [A-Z]+\)$/,'')===e)||'';if(h)break}
+    if(!h&&F.g&&!F.val) h=headers.find(x=>free(x)&&F.g.test(x))||'';
+    if(h)used.add(h); guess[F.k]=h});
+  $('#mapForm').innerHTML=FIELDS.map(F=>`<label>${F.label}${F.req?' *':''}<select data-k="${F.k}"><option value="">(none)</option>${headers.map(h=>`<option${h===guess[F.k]?' selected':''}>${esc(h)}</option>`).join('')}</select><small data-ex="${F.k}"></small></label>`).join('');
+  const showEx=sel=>{const ex=examples(pending.headers.indexOf(sel.value));$(`[data-ex="${sel.dataset.k}"]`).textContent=sel.value?(ex.length?'e.g. '+ex.join(' · '):'(empty in this file)'):''};
+  $('#mapForm').querySelectorAll('select').forEach(sel=>{showEx(sel);sel.onchange=()=>showEx(sel)});
+  $('#mProj').value=cfg.projectFilter??'880011';
+  $('#mPrefix').value=cfg.prefixFilter||'20S_, 20U_, 20F_';
+  $('#mUnitPat').value=cfg.unitPattern||'';
+  const noRes=!guess.resource;
+  $('#mapInfo').innerHTML=`${esc(pending.name)}: ${pending.rows.length.toLocaleString()} rows, ${headers.length} columns. Fields marked * are needed. Without “Unit / node” the drum timing and release check can’t work.`+(noRes?`<br><b style="color:var(--warn)">No column with workstation codes like 20S_PLTCUT was found. Check which column holds the machine resource for project 880011 rows, and pick it above.</b>`:'');
   $('#mapErr').textContent=''; $('#dMap').showModal();
 }
-const num=v=>{if(typeof v==='number')return v;const n=parseFloat(String(v).replace(/[,%\s]/g,''));return isFinite(n)?n:0};
+const num=v=>{if(typeof v==='number')return v;const n=parseFloat(String(v).replace(/[,%\s']/g,''));return isFinite(n)?n:0};
 function toDate(v){
   if(v instanceof Date&&!isNaN(v))return d0(v);
   if(typeof v==='number'&&v>20000&&v<80000)return d0(new Date(Math.round((v-25569)*DAY)+new Date().getTimezoneOffset()*60000));
@@ -720,16 +747,26 @@ function toDate(v){
 $('#mapOk').onclick=()=>{
   const map={}; $('#mapForm').querySelectorAll('select').forEach(s=>map[s.dataset.k]=s.value);
   const miss=FIELDS.filter(F=>F.req&&!map[F.k]); if(miss.length){$('#mapErr').textContent='Please choose: '+miss.map(F=>F.label).join(', ');return}
+  const projF=$('#mProj').value.trim(), upat=$('#mUnitPat').value.trim(); let re=null;
+  if(upat){try{re=new RegExp(upat,'i')}catch(e){$('#mapErr').textContent='The unit pattern isn’t valid: '+e.message;return}}
+  if(projF&&!map.project){$('#mapErr').textContent='To keep only project '+projF+', choose the Project column (or clear the project box).';return}
   const idx={}; Object.entries(map).forEach(([k,h])=>idx[k]=h?pending.headers.indexOf(h):-1);
   const get=(r,k)=>idx[k]>=0?r[idx[k]]:'';
-  let jobs=pending.rows.map(r=>{const status=String(get(r,'status')||'').trim(), hold=String(get(r,'hold')||'').trim();
-    return {job:String(get(r,'job')||'').trim(),desc:String(get(r,'desc')||''),resource:String(get(r,'resource')||''),unit:String(get(r,'unit')||'').trim(),
-      budget:num(get(r,'budget')),pct:num(get(r,'pct')),status,hold:/^(0|none|-|n\/a)?$/i.test(hold)?'':hold,pStart:toDate(get(r,'pStart')),pFinish:toDate(get(r,'pFinish')),actual:num(get(r,'actual'))}}).filter(j=>j.resource&&j.budget>0);
+  const inProj=pending.rows.filter(r=>{if(!projF)return true;const v=String(get(r,'project')).trim();return v===projF||v.startsWith(projF)});
+  let asAt=null;
+  let jobs=inProj.map(r=>{const status=String(get(r,'status')||'').trim(), hold=String(get(r,'hold')||'').trim();
+    let unit=String(get(r,'unit')||'').trim(); if(re&&unit){const mm=re.exec(unit);if(mm)unit=mm[1]||mm[0]}
+    if(!asAt&&idx.timeNow>=0)asAt=toDate(get(r,'timeNow'));
+    return {job:String(get(r,'job')||'').trim(),desc:String(get(r,'desc')||''),resource:String(get(r,'resource')||''),unit,sup:String(get(r,'sup')||'').trim(),
+      budget:num(get(r,'budget')),pct:num(get(r,'pct')),status,hold:/^(0|no|none|-|n\/a)?$/i.test(hold)?'':hold,pStart:toDate(get(r,'pStart')),pFinish:toDate(get(r,'pFinish')),actual:num(get(r,'actual'))}});
+  const noRes=jobs.filter(j=>!j.resource.trim()).length, noHrs=jobs.filter(j=>j.resource.trim()&&!(j.budget>0)).length;
+  jobs=jobs.filter(j=>j.resource.trim()&&j.budget>0);
   const maxPct=Math.max(0,...jobs.map(j=>j.pct)); if(maxPct>0&&maxPct<=1.0001) jobs.forEach(j=>j.pct*=100);
   jobs.forEach(j=>{j.pct=Math.max(0,Math.min(100,j.pct));j.complete=j.pct>=99.95||/complet|closed|finish|cmpl|done|tech.?comp/i.test(j.status)});
-  if(!jobs.length){$('#mapErr').textContent='No rows had both a workstation and budget hours above zero. Check the column choices.';return}
-  cfg.mapping=map;
-  data={kind:'file',name:pending.name,jobs,rows:pending.rows.length}; pending=null; saveCfg(); $('#dMap').close(); sel=null; render();
+  if(!jobs.length){$('#mapErr').textContent=`No usable rows: ${inProj.length} rows in project ${projF||'(any)'}, ${noRes} with no workstation, ${noHrs} with no planned hours. Check the column choices and the project number.`;return}
+  cfg.mapping=map; cfg.projectFilter=projF; cfg.prefixFilter=$('#mPrefix').value; cfg.unitPattern=upat;
+  data={kind:'file',name:pending.name,jobs,rows:pending.rows.length,asAt,stats:{read:pending.rows.length,inProj:inProj.length,projF,noRes,noHrs,used:jobs.length}};
+  pending=null; saveCfg(); $('#dMap').close(); sel=null; render();
 };
 
 /* ---------- start ---------- */
