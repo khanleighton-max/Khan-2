@@ -1,0 +1,739 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Flow &amp; Constraint</title>
+<meta name="theme-color" content="#24507c">
+<link rel="icon" href="icon.png">
+<style>
+  :root{
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+    --bg:#e9ebe8; --panel:#fff; --panel-2:#f5f6f4; --ink:#1a2026; --ink-soft:#3c454f;
+    --muted:#6c7681; --line:#d9ddd8; --line-strong:#c3c8c2; --accent:#24507c; --accent-bg:#e6edf5;
+    --good:#2f7a4f; --good-bg:#e6f1ea; --warn:#a9701a; --warn-bg:#f5ecd9; --crit:#b23b34; --crit-bg:#f6e2e0;
+    --hall:#f1f2ef; --shadow:0 1px 2px rgba(20,30,40,.06),0 8px 24px rgba(20,30,40,.06);
+  }
+  @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+    --bg:#12161a; --panel:#1a2026; --panel-2:#212a31; --ink:#e9ece9; --ink-soft:#bcc4cb; --muted:#869099;
+    --line:#2b343c; --line-strong:#3a444d; --accent:#78aadd; --accent-bg:#1c2a39;
+    --good:#62b98a; --good-bg:#16271e; --warn:#d19a44; --warn-bg:#2a2413; --crit:#e2726a; --crit-bg:#2c1a18;
+    --hall:#161b20; --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 30px rgba(0,0,0,.35);
+  }}
+  :root[data-theme="dark"]{--bg:#12161a;--panel:#1a2026;--panel-2:#212a31;--ink:#e9ece9;--ink-soft:#bcc4cb;--muted:#869099;--line:#2b343c;--line-strong:#3a444d;--accent:#78aadd;--accent-bg:#1c2a39;--good:#62b98a;--good-bg:#16271e;--warn:#d19a44;--warn-bg:#2a2413;--crit:#e2726a;--crit-bg:#2c1a18;--hall:#161b20;--shadow:0 1px 2px rgba(0,0,0,.3),0 10px 30px rgba(0,0,0,.35);}
+
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);line-height:1.5;-webkit-font-smoothing:antialiased;}
+  header.top{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line);}
+  .brand{display:flex;align-items:center;gap:11px;min-width:0;}
+  .mark{width:38px;height:38px;flex-shrink:0;border-radius:9px;background:var(--accent);color:#fff;display:grid;place-items:center;font-family:var(--mono);font-weight:700;font-size:13px;}
+  :root[data-theme="dark"] .mark{color:#12161a}
+  .brand h1{margin:0;font-size:1.05rem;line-height:1.2}
+  .brand .sub{font-size:.78rem;color:var(--muted)}
+  .actions{display:flex;flex-wrap:wrap;gap:6px}
+  .btn{font-family:var(--sans);font-size:.85rem;font-weight:600;cursor:pointer;border-radius:9px;padding:8px 13px;border:1px solid var(--line);background:var(--panel-2);color:var(--ink);}
+  .btn:hover{border-color:var(--line-strong)}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  :root[data-theme="dark"] .btn.primary{color:#12161a}
+  @media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .btn.primary,:root:not([data-theme="light"]) .mark{color:#12161a}}
+  .btn.on{background:var(--accent-bg);border-color:var(--accent);color:var(--accent)}
+  .btn.small{padding:5px 10px;font-size:.78rem}
+
+  main{max-width:1320px;margin:0 auto;padding:16px;display:grid;gap:16px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);padding:16px;min-width:0}
+  .card h2{margin:0 0 4px;font-size:1rem}
+  .card .hint{margin:0 0 12px;color:var(--muted);font-size:.82rem}
+  .srcbar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;font-size:.82rem;color:var(--muted)}
+  .srcbar b{color:var(--ink)}
+  .pill{display:inline-flex;align-items:center;gap:5px;border-radius:99px;padding:2px 9px;font-size:.75rem;font-weight:600;border:1px solid transparent;white-space:nowrap}
+  .pill.good{background:var(--good-bg);color:var(--good);border-color:var(--good)}
+  .pill.warn{background:var(--warn-bg);color:var(--warn);border-color:var(--warn)}
+  .pill.crit{background:var(--crit-bg);color:var(--crit);border-color:var(--crit)}
+  .pill.mute{background:var(--panel-2);color:var(--muted);border-color:var(--line)}
+
+  /* pull chain */
+  .chain{display:grid;grid-template-columns:1fr auto 1fr auto 1fr;gap:10px;align-items:stretch}
+  .link{border:1px solid var(--line);border-radius:10px;padding:12px;background:var(--panel-2);min-width:0}
+  .link .k{font-size:.7rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:700}
+  .link .t{font-weight:700;margin:2px 0 4px}
+  .link .v{font-size:.84rem;color:var(--ink-soft)}
+  .link.drum{border-color:var(--accent);background:var(--accent-bg)}
+  .arrow{display:grid;place-items:center;color:var(--muted);font-size:.72rem;text-align:center;line-height:1.2}
+  .arrow span{font-size:1.4rem;color:var(--accent)}
+  @media (max-width:820px){.chain{grid-template-columns:1fr}.arrow{padding:2px 0}.arrow span{transform:rotate(90deg);display:inline-block}}
+
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+  .kpi{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+  .kpi .l{font-size:.75rem;color:var(--muted)}
+  .kpi .n{font-size:1.5rem;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.2}
+  .kpi .s{font-size:.75rem;color:var(--muted)}
+
+  .mapwrap{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:16px}
+  @media (max-width:1100px){.mapwrap{grid-template-columns:1fr}}
+  .maphead{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:flex-start}
+  .legend{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
+  svg.map{width:100%;height:auto;display:block;touch-action:manipulation;user-select:none}
+  svg.map.editing{touch-action:none}
+  svg.map .st{cursor:pointer}
+  svg.map.editing .st{cursor:move}
+  svg.map text{font-family:var(--sans);fill:var(--ink);pointer-events:none}
+  svg.map .code{font-family:var(--mono);font-weight:700;font-size:11px}
+  svg.map .nm{font-size:9.5px;fill:var(--ink-soft)}
+  svg.map .met{font-size:11px;font-weight:700}
+  svg.map .hall{fill:var(--hall);stroke:var(--line);stroke-width:1}
+  svg.map .halllbl{font-size:10px;font-weight:700;letter-spacing:.08em;fill:var(--muted)}
+
+  #detail .empty{color:var(--muted);font-size:.88rem}
+  .stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
+  .stat{background:var(--panel-2);border-radius:8px;padding:7px 9px}
+  .stat .l{font-size:.72rem;color:var(--muted)}
+  .stat .n{font-weight:700;font-variant-numeric:tabular-nums}
+  ul.msgs{list-style:none;margin:8px 0;padding:0;display:grid;gap:6px}
+  ul.msgs li{font-size:.84rem;display:flex;gap:8px;align-items:flex-start}
+  .chartbox{position:relative;margin-top:6px}
+  .chartlegend{display:flex;gap:14px;font-size:.75rem;color:var(--ink-soft);margin:6px 0 2px;flex-wrap:wrap}
+  .chartlegend i{display:inline-block;width:14px;height:0;border-top:2px solid;vertical-align:middle;margin-right:5px}
+  .tip{position:absolute;pointer-events:none;background:var(--panel);border:1px solid var(--line-strong);border-radius:8px;padding:6px 8px;font-size:.75rem;box-shadow:var(--shadow);white-space:nowrap;display:none;z-index:2}
+
+  .tablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  table{width:100%;border-collapse:collapse;font-size:.83rem}
+  th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{font-size:.72rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);font-weight:700;white-space:nowrap}
+  td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+  tr.click{cursor:pointer} tr.click:hover td{background:var(--panel-2)}
+
+  .owners{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+  .owner{border:1px solid var(--line);border-radius:10px;padding:12px}
+  .owner h3{margin:0 0 8px;font-size:.9rem;display:flex;justify-content:space-between;gap:8px}
+  .owner ul{margin:0;padding:0;list-style:none;display:grid;gap:7px}
+  .owner li{font-size:.83rem;display:flex;gap:8px}
+  .owner li .what{min-width:0}
+  .owner li .st{font-family:var(--mono);font-weight:700;font-size:.78rem}
+
+  .note{font-size:.8rem;color:var(--muted);border-left:3px solid var(--line-strong);padding:4px 10px;margin:8px 0}
+
+  dialog{border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);padding:0;max-width:min(980px,calc(100vw - 24px));width:100%;box-shadow:var(--shadow)}
+  dialog::backdrop{background:rgba(10,15,20,.45)}
+  .dlg{padding:18px;max-height:calc(100vh - 60px);overflow:auto}
+  .dlg h2{margin:0 0 6px;font-size:1.05rem}
+  .dlg .foot{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:14px;position:sticky;bottom:-18px;background:var(--panel);padding:10px 0}
+  .form{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
+  .form label{display:grid;gap:3px;font-size:.8rem;color:var(--ink-soft);font-weight:600}
+  .form label small{font-weight:400;color:var(--muted)}
+  input,select,textarea{font:inherit;font-size:.88rem;color:var(--ink);background:var(--panel-2);border:1px solid var(--line);border-radius:7px;padding:6px 8px;width:100%;min-width:0}
+  textarea{min-height:110px;font-family:var(--mono);font-size:.8rem}
+  fieldset{border:1px solid var(--line);border-radius:10px;padding:10px 12px 12px;margin:0 0 12px}
+  legend{font-weight:700;font-size:.85rem;padding:0 4px}
+  table.edit input,table.edit select{padding:4px 6px;font-size:.8rem}
+  table.edit td{padding:4px}
+  .err{color:var(--crit);font-size:.85rem}
+  .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="mark">F/C</div>
+    <div><h1>Flow &amp; Constraint</h1><div class="sub">Pull from the drum · see where flow breaks</div></div>
+  </div>
+  <div class="actions">
+    <label class="btn primary" for="file">Open export…</label>
+    <input type="file" id="file" class="sr" accept=".xlsx,.xls,.xlsm,.csv">
+    <button class="btn" id="bSample">Sample data</button>
+    <button class="btn" id="bStations">Stations &amp; capacity</button>
+    <button class="btn" id="bSettings">Settings</button>
+    <button class="btn" id="bTheme" title="Switch light / dark">Theme</button>
+  </div>
+</header>
+
+<main>
+  <div class="card srcbar" id="src"></div>
+
+  <section class="card">
+    <h2>The pull chain</h2>
+    <p class="hint">Blast &amp; paint sets the beat. The unit line works to that beat and pulls work from the stations that feed it.</p>
+    <div class="chain" id="chain"></div>
+  </section>
+
+  <section class="kpis" id="kpis"></section>
+
+  <section class="mapwrap">
+    <div class="card">
+      <div class="maphead">
+        <div><h2>The building</h2><p class="hint" style="margin:0">Each station coloured by its worst flow problem. Tap a station for detail.</p></div>
+        <button class="btn small" id="bEdit">Move stations</button>
+      </div>
+      <div class="legend" id="legend"></div>
+      <svg class="map" id="map" role="img" aria-label="Building layout coloured by flow status"></svg>
+    </div>
+    <aside class="card" id="detail"><p class="empty">Tap a station on the map to see its load against capacity, what it owes the unit line, and its open job cards.</p></aside>
+  </section>
+
+  <section class="card">
+    <div class="maphead">
+      <div><h2>Where flow breaks: by owner</h2><p class="hint" style="margin:0">One list per person, ready for the IWT board.</p></div>
+      <button class="btn small" id="bCopy">Copy for IWT board</button>
+    </div>
+    <div class="owners" id="owners" style="margin-top:12px"></div>
+  </section>
+
+  <section class="card">
+    <h2>Release check: when can we cut the next unit?</h2>
+    <p class="hint" id="relHint"></p>
+    <div class="tablewrap"><table id="release"></table></div>
+  </section>
+
+  <section class="card">
+    <h2>All stations</h2>
+    <p class="hint">Remaining hours = budget × (1 − % complete) on open job cards. Weeks queued counts only work on units already released (feeders) or already on the line (unit line). Capacity = heads × shifts × productive hours per head per week, unless overridden.</p>
+    <div class="tablewrap"><table id="stable"></table></div>
+  </section>
+
+  <section class="card">
+    <h2>How far to trust this</h2>
+    <div id="trust"></div>
+  </section>
+</main>
+
+<!-- Column mapping -->
+<dialog id="dMap"><div class="dlg">
+  <h2>Match the columns</h2>
+  <p class="hint">Tell the app which column holds what. It remembers your choice for next time. The file stays on this device: nothing is uploaded.</p>
+  <div class="form" id="mapForm"></div>
+  <p class="hint" id="mapInfo" style="margin-top:12px"></p>
+  <div class="err" id="mapErr"></div>
+  <div class="foot"><button class="btn" data-close>Cancel</button><button class="btn primary" id="mapOk">Use these columns</button></div>
+</div></dialog>
+
+<!-- Settings -->
+<dialog id="dSet"><div class="dlg">
+  <h2>Settings</h2>
+  <fieldset><legend>Drum: blast &amp; paint</legend><div class="form">
+    <label>Drum name<input id="sDrumName"></label>
+    <label>Drum beat (days per unit)<small>Blast &amp; paint takes one unit every N days</small><input type="number" id="sPulse" min="1"></label>
+    <label>Next unit due at the drum<small>Date the first unit in the sequence must reach blast &amp; paint</small><input type="date" id="sFirst"></label>
+    <label>Unit line stations<small>A unit spends this many beats on the line</small><input type="number" id="sUlSt" min="1"></label>
+    <label>Feeder lead (days)<small>Feeder work must be done this many days before the unit enters the line</small><input type="number" id="sSla" min="0"></label>
+  </div></fieldset>
+  <fieldset><legend>Capacity &amp; thresholds</legend><div class="form">
+    <label>Productive hours per head per week<input type="number" id="sHph" step="0.25"></label>
+    <label>Amber when queue exceeds (weeks)<input type="number" id="sAmber" step="0.5"></label>
+    <label>Red when queue exceeds (weeks)<input type="number" id="sRed" step="0.5"></label>
+  </div></fieldset>
+  <fieldset><legend>Release rule (rope)</legend><div class="form">
+    <label>Release no earlier than (weeks before feeder work is needed)<input type="number" id="sRope" step="0.5"></label>
+    <label>Hold if the previous unit still has more than (% of feeder work left)<input type="number" id="sAbsorb" min="0" max="100"></label>
+  </div></fieldset>
+  <fieldset><legend>Data</legend><div class="form">
+    <label>Data date<small>Leave blank to use today</small><input type="date" id="sDate"></label>
+    <label>Only these resource prefixes<small>Comma separated, e.g. 20S_, 20U_, 20F_. Blank = all</small><input id="sPrefix"></label>
+    <label style="align-content:start">Merge crews (/1, /2) into one station<input type="checkbox" id="sCrew" style="width:auto"></label>
+  </div>
+  <label style="display:grid;gap:4px;margin-top:12px;font-size:.8rem;font-weight:600;color:var(--ink-soft)">Drum sequence: units in the order blast &amp; paint takes them, one per line<small style="font-weight:400;color:var(--muted)">Filled in automatically from planned dates. Reorder if the plan differs. Completed units drop off.</small><textarea id="sSeq"></textarea></label>
+  </fieldset>
+  <div class="foot"><button class="btn" data-close>Cancel</button><button class="btn primary" id="setOk">Save</button></div>
+</div></dialog>
+
+<!-- Stations -->
+<dialog id="dSt"><div class="dlg">
+  <h2>Stations &amp; capacity</h2>
+  <p class="hint">Heads × shifts × <b id="stHph"></b> h gives weekly capacity. Type an override where you know the real figure (e.g. a weekly hours target). "Buffer" marks laydown or rack areas. "Unit line" marks stations pulled directly by the drum. Owner is who gets told when the station breaks flow.</p>
+  <div class="tablewrap"><table class="edit" id="stTable"></table></div>
+  <p class="hint" style="margin-top:10px">This setup is saved on this device only. Use export/import to move it to another PC. Keep it off GitHub if it holds real codes.</p>
+  <div class="foot">
+    <button class="btn" id="stExport">Export setup</button>
+    <label class="btn" for="stImport">Import setup</label><input type="file" id="stImport" class="sr" accept=".json">
+    <button class="btn" id="stPrune">Remove stations with no work</button>
+    <button class="btn" id="stReset">Reset to sample stations</button>
+    <button class="btn" data-close>Cancel</button><button class="btn primary" id="stOk">Save</button>
+  </div>
+</div></dialog>
+
+<script>
+"use strict";
+/* ---------- helpers ---------- */
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const DAY=864e5;
+const d0=d=>{const x=new Date(d);x.setHours(0,0,0,0);return x};
+const addD=(d,n)=>{const x=d0(d);x.setDate(x.getDate()+Math.round(n));return x};
+const diffD=(a,b)=>Math.round((d0(a)-d0(b))/DAY);
+const iso=d=>{const x=d0(d);return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0')};
+const fromIso=s=>{const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(s||'');return m?new Date(+m[1],m[2]-1,+m[3]):null};
+const fmtD=d=>d?d0(d).toLocaleDateString('en-AU',{day:'numeric',month:'short'}):'–';
+const fmtH=h=>Math.round(h).toLocaleString('en-AU');
+const fmtW=w=>isFinite(w)?w.toFixed(1):'∞';
+const natCmp=(a,b)=>String(a).localeCompare(String(b),undefined,{numeric:true});
+const LS='flowConstraint.v1';
+const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+
+/* ---------- sample stations (generic, not real codes) ---------- */
+const SAMPLE_STATIONS=[
+ {code:'CUT-THK',name:'Thick plate cutting',kind:'work',role:'feeder',heads:2,shifts:2,owner:'Cutting supervisor',x:15,y:55,w:100,h:75},
+ {code:'CUT-PLT',name:'Plate cutting',kind:'work',role:'feeder',heads:3,shifts:2,owner:'Cutting supervisor',x:125,y:55,w:100,h:75},
+ {code:'MILL',name:'Edge milling',kind:'work',role:'feeder',heads:2,shifts:2,owner:'Cutting supervisor',x:235,y:55,w:100,h:75},
+ {code:'SEAM-MC',name:'Machine seam',kind:'work',role:'feeder',heads:2,shifts:2,owner:'Seam & panel supervisor',x:345,y:55,w:95,h:75},
+ {code:'DANCE',name:'Dance floor',kind:'buffer',role:'feeder',heads:0,shifts:0,owner:'',x:450,y:55,w:80,h:75},
+ {code:'PNL-ROBOT',name:'Panel profile robot',kind:'work',role:'feeder',heads:3,shifts:2,owner:'Seam & panel supervisor',x:540,y:55,w:100,h:75},
+ {code:'CUT-PRF',name:'Profile cutting',kind:'work',role:'feeder',heads:2,shifts:2,owner:'Cutting supervisor',x:15,y:145,w:100,h:75},
+ {code:'SEAM-MAN',name:'Manual seam',kind:'work',role:'feeder',heads:2,shifts:1,owner:'Seam & panel supervisor',x:125,y:145,w:100,h:75},
+ {code:'MICRO',name:'Micro panel line',kind:'work',role:'feeder',heads:4,shifts:2,owner:'Micro panel supervisor',x:235,y:145,w:130,h:75},
+ {code:'BH-FAIR',name:'Bulkhead fairing',kind:'work',role:'feeder',heads:2,shifts:1,owner:'Micro panel supervisor',x:375,y:145,w:110,h:75},
+ {code:'RACKS',name:'Bulkhead racks',kind:'buffer',role:'feeder',heads:0,shifts:0,owner:'',x:495,y:145,w:145,h:75},
+ {code:'BEND',name:'Profile bending',kind:'work',role:'feeder',heads:2,shifts:1,owner:'Bending & press supervisor',x:15,y:270,w:100,h:65},
+ {code:'PRESS',name:'Plate press',kind:'work',role:'feeder',heads:2,shifts:1,owner:'Bending & press supervisor',x:125,y:270,w:100,h:65},
+ {code:'DRESS',name:'Dressing',kind:'work',role:'feeder',heads:3,shifts:2,owner:'Bending & press supervisor',x:235,y:270,w:110,h:65},
+ {code:'KNOCK',name:'Knockdowns',kind:'work',role:'feeder',heads:2,shifts:1,owner:'Bending & press supervisor',x:355,y:270,w:100,h:65},
+ {code:'LAYDOWN',name:'Plate laydown',kind:'buffer',role:'feeder',heads:0,shifts:0,owner:'',x:15,y:345,w:440,h:50},
+ {code:'UNIT-LINE',name:'Unit line WS1–WS5',kind:'work',role:'unitline',heads:30,shifts:2,owner:'Unit line manager',x:670,y:55,w:210,h:215},
+ {code:'UNIT-FB',name:'Unit fab (fixed base)',kind:'work',role:'unitline',heads:6,shifts:2,owner:'Unit line manager',x:670,y:285,w:210,h:110},
+];
+const HALLS=[{n:'NORTHERN HALL',x:5,y:30,w:645,h:200},{n:'CENTRAL HALL',x:5,y:245,w:645,h:165},{n:'EASTERN HALL',x:660,y:30,w:230,h:380}];
+const DRUM_BOX={x:905,y:55,w:88,h:340};
+
+function defaultConfig(){
+  return {hoursPerHead:28.5,dataDate:'',prefixFilter:'',stripCrew:true,
+    drum:{name:'Blast & paint',pulseDays:20,firstDate:iso(addD(new Date(),14)),ulStations:5,slaDays:2},
+    queueAmber:2,queueRed:4,ropeWeeks:6,absorbPct:50,sequence:[],mapping:null,
+    stations:JSON.parse(JSON.stringify(SAMPLE_STATIONS))};
+}
+function loadCfg(){
+  const d=defaultConfig();
+  try{const s=JSON.parse(store.get(LS)||'null'); if(s&&typeof s==='object'){return {...d,...s,drum:{...d.drum,...(s.drum||{})},stations:Array.isArray(s.stations)&&s.stations.length?s.stations:d.stations};}}catch(e){}
+  return d;
+}
+const saveCfg=()=>store.set(LS,JSON.stringify(cfg));
+
+let cfg=loadCfg();
+let data={kind:'sample',name:'Sample data (made up)',jobs:[],rows:0};
+let R=null, sel=null, editing=false;
+
+/* ---------- sample data ---------- */
+const SB={'CUT-THK':60,'CUT-PLT':120,'MILL':80,'SEAM-MC':100,'SEAM-MAN':220,'PNL-ROBOT':260,'CUT-PRF':90,'MICRO':300,'BH-FAIR':140,'BEND':40,'PRESS':30,'DRESS':150,'KNOCK':70,'UNIT-LINE':2600,'UNIT-FB':300};
+function buildSample(){
+  const T=d0(new Date()), first=addD(T,14);
+  const P=cfg.drum.pulseDays, ul=[92,74,52,30,8];
+  const mid5={'CUT-THK':100,'CUT-PLT':100,'CUT-PRF':100,'MILL':100,'DRESS':80,'SEAM-MC':60,'SEAM-MAN':10,'PNL-ROBOT':20,'MICRO':50,'BH-FAIR':0,'BEND':100,'PRESS':100,'KNOCK':40};
+  const mid6={'CUT-THK':100,'CUT-PLT':100,'CUT-PRF':60,'MILL':60,'DRESS':30,'MICRO':40};
+  const mid7={'CUT-THK':100,'CUT-PLT':100,'MICRO':60};
+  const jobs=[]; let n=4471000;
+  for(let i=0;i<9;i++){
+    const unit='U-'+String(i+1).padStart(2,'0');
+    const drum=addD(first,i*P), entry=addD(drum,-cfg.drum.ulStations*P), need=addD(entry,-cfg.drum.slaDays);
+    for(const code in SB){
+      const isUL=code.startsWith('UNIT'); let pct;
+      if(isUL) pct=i<5?Math.min(100,ul[i]+(code==='UNIT-FB'?15:0)):0;
+      else if(i<4) pct=100; else if(i===4) pct=code==='BH-FAIR'?70:100;
+      else pct=([,,,,,mid5,mid6,mid7,{}][i][code])||0;
+      let actual=SB[code]*pct/100*1.12, hold='';
+      if(i===5&&code==='SEAM-MC') hold='Engineering';
+      if(i===6&&code==='PRESS') hold='Supply chain';
+      if((i===6&&(code==='KNOCK'||code==='PNL-ROBOT'))||(i===5&&code==='BH-FAIR')) actual=[25,12,18][code==='KNOCK'?0:code==='PNL-ROBOT'?1:2];
+      const fin=isUL?drum:need;
+      jobs.push({job:'JC '+(n++),desc:code+' '+unit,resource:code+'/1',unit,budget:SB[code],pct,status:pct>=100?'Complete':pct>0?'In progress':'Released',hold,pStart:addD(fin,isUL?-cfg.drum.ulStations*P:-28),pFinish:fin,actual,complete:pct>=100});
+    }
+    if(i===5) jobs.push({job:'JC '+(n++),desc:'Fit bulkhead stools',resource:'BH-FAIR/1, UNIT-LINE/2',unit,budget:60,pct:0,status:'Released',hold:'',pStart:addD(need,-14),pFinish:need,actual:0,complete:false});
+  }
+  data={kind:'sample',name:'Sample data (made up)',jobs,rows:jobs.length,first:iso(first),seq:[]};
+}
+
+/* ---------- compute ---------- */
+const today=()=>data.kind!=='sample'&&cfg.dataDate?fromIso(cfg.dataDate):d0(new Date());
+const seqArr=()=>data.kind==='sample'?data.seq:cfg.sequence;
+const baseCode=c=>{c=String(c).trim();return cfg.stripCrew?c.replace(/\s*\/\s*\d+$/,''):c};
+const splitRes=r=>String(r||'').split(/[,;|]+/).map(s=>s.trim()).filter(Boolean).map(baseCode);
+function passPrefix(c){const p=(cfg.prefixFilter||'').split(',').map(s=>s.trim()).filter(Boolean);return !p.length||p.some(x=>c.toUpperCase().startsWith(x.toUpperCase()))}
+function ensureStation(code){
+  let s=cfg.stations.find(s=>s.code===code); if(s) return s;
+  const n=cfg.stations.filter(s=>s.unplaced).length;
+  s={code,name:code,kind:'work',role:/UNITLN|UNIT-LINE|UNITFB/i.test(code)?'unitline':'feeder',heads:0,shifts:1,cap:null,owner:'',w:115,h:62,x:10+(n%8)*123,y:450+Math.floor(n/8)*70,unplaced:true};
+  cfg.stations.push(s); return s;
+}
+const capOf=s=>s.kind==='buffer'?0:(+s.cap>0?+s.cap:(+s.heads||0)*(+s.shifts||0)*(+cfg.hoursPerHead||0));
+
+function compute(){
+  const T=today(), P=Math.max(1,+cfg.drum.pulseDays||20), rope=(+cfg.ropeWeeks||0)*7;
+  const S={}; let added=false;
+  const getS=c=>{if(!S[c]){const s=ensureStation(c);if(s.unplaced)added=true;S[c]={s,rem:0,held:0,budget:0,open:[],all:[],units:new Set(),noProg:0}}return S[c]};
+  cfg.stations.forEach(s=>getS(s.code));
+  const U={};
+  for(const j of data.jobs){
+    const codes=splitRes(j.resource).filter(passPrefix); if(!codes.length) continue;
+    const rem=j.complete?0:Math.max(0,j.budget*(1-j.pct/100));
+    for(const c of codes){
+      const st=getS(c), sh=1/codes.length, it={j,rem:rem*sh,budget:j.budget*sh,done:j.budget*sh*Math.min(100,j.pct)/100};
+      st.all.push(it); st.budget+=it.budget; if(j.unit) st.units.add(j.unit);
+      if(it.rem>0.01){st.open.push(it);st.rem+=it.rem;if(j.hold)st.held+=it.rem}
+      if(j.actual>0&&j.pct===0&&!j.complete) st.noProg++;
+      if(j.unit){
+        const a=U[j.unit]||(U[j.unit]={unit:j.unit,feedRem:0,feedBud:0,ulRem:0,ulBud:0,started:false,firstUL:null,first:null,openHrs:0});
+        if(st.s.role==='unitline'){a.ulRem+=it.rem;a.ulBud+=it.budget;if(j.pStart&&(!a.firstUL||j.pStart<a.firstUL))a.firstUL=j.pStart}
+        else if(st.s.kind!=='buffer'){a.feedRem+=it.rem;a.feedBud+=it.budget;if(j.pct>0||j.actual>0||j.complete)a.started=true}
+        if(j.pStart&&(!a.first||j.pStart<a.first))a.first=j.pStart;
+        a.openHrs+=it.rem;
+      }
+    }
+  }
+  if(added) saveCfg();
+  // drum sequence
+  const live=Object.values(U).filter(a=>a.openHrs>0.01).map(a=>a.unit);
+  const far=new Date(8.64e15);
+  const cur=seqArr();
+  const auto=live.filter(u=>!cur.includes(u)).sort((a,b)=>{const A=U[a],B=U[b];return ((A.firstUL||A.first||far)-(B.firstUL||B.first||far))||natCmp(a,b)});
+  const seq=cur.filter(u=>live.includes(u)).concat(auto);
+  if(data.kind==='sample')data.seq=seq;else cfg.sequence=seq;
+  const first=(data.kind==='sample'?fromIso(data.first):fromIso(cfg.drum.firstDate))||addD(T,14);
+  const units=seq.map((u,i)=>{const a=U[u],drum=addD(first,i*P),entry=addD(drum,-(+cfg.drum.ulStations||1)*P),need=addD(entry,-(+cfg.drum.slaDays||0));
+    return {...a,slot:i,drum,entry,need,release:addD(need,-rope),feedPct:a.feedBud?100*(1-a.feedRem/a.feedBud):100}});
+  const UI={}; units.forEach(u=>UI[u.unit]=u);
+  const needOf=(st,j)=>{const u=UI[j.unit];if(u)return st.s.role==='unitline'?u.drum:u.need;return j.pFinish||null};
+
+  // stations
+  const stations=Object.values(S).map(st=>{
+    const s=st.s, cap=capOf(s), capDay=cap/7;
+    const items=st.open.map(it=>({...it,need:needOf(st,it.j)})).sort((a,b)=>((a.need||far)-(b.need||far)));
+    let cum=0, worst=null, firstBreach=null; const series=[];
+    for(const it of items){ if(!it.need) continue; cum+=it.rem; const avail=Math.max(0,diffD(it.need,T))*capDay, short=cum-avail;
+      series.push({d:it.need<T?T:it.need,cum,unit:it.j.unit});
+      if(short>0.5){ if(!firstBreach) firstBreach={unit:it.j.unit,need:it.need,short}; if(!worst||short>worst.short) worst={unit:it.j.unit,need:it.need,short,late:capDay?short/capDay:Infinity}; } }
+    const nu=st.units.size, perUnit=nu?st.budget/nu:0, needWk=perUnit/(P/7);
+    const rate=cap?needWk/cap:(needWk>0?Infinity:0);
+    let ahead=0; const aheadUnits=new Set();
+    for(const it of st.all){const u=UI[it.j.unit]; if(u&&u.release>T&&it.done>0.01){ahead+=it.done;aheadUnits.add(u.unit)}}
+    const inQ=it=>{const u=UI[it.j.unit];if(!u)return true;return s.role==='unitline'?u.entry<=T:(u.started||u.release<=T)};
+    const qRem=items.filter(inQ).reduce((a,it)=>a+it.rem,0);
+    const q=cap?qRem/cap:(qRem>0?Infinity:0);
+    const issues=[];
+    if(s.kind!=='buffer'){
+      if(!cap&&st.rem>0) issues.push({sev:'warn',type:'No capacity',text:`${fmtH(st.rem)} h of open work but no capacity set. Add heads and shifts.`});
+      if(cap&&rate>1) issues.push({sev:'crit',type:'Can’t keep the drum beat',text:`Needs ≈${fmtH(needWk)} h/wk to supply one unit every ${P} days; has ${fmtH(cap)} h/wk (${rate.toFixed(2)}×).`});
+      if(cap&&worst) issues.push({sev:'crit',type:s.role==='unitline'?'Will miss the drum':'Will starve the unit line',text:`First unit hit: ${firstBreach.unit} (needed ${fmtD(firstBreach.need)}), short ${fmtH(firstBreach.short)} h at current capacity.`+(worst.unit!==firstBreach.unit?` The gap grows to ${fmtH(worst.short)} h (≈${isFinite(worst.late)?Math.ceil(worst.late):'?'} days) by ${worst.unit}.`:` About ${isFinite(worst.late)?Math.ceil(worst.late):'?'} days late.`)});
+      if(s.role==='unitline'){}
+      else if(cap&&q>cfg.queueRed) issues.push({sev:'crit',type:'Queue too long',text:`${fmtW(q)} weeks of released work queued (red above ${cfg.queueRed}).`});
+      else if(cap&&q>cfg.queueAmber) issues.push({sev:'warn',type:'Queue building',text:`${fmtW(q)} weeks of released work queued (amber above ${cfg.queueAmber}).`});
+      if(ahead>0.5) issues.push({sev:'warn',type:'Working ahead of pull',text:`${fmtH(ahead)} h already done on ${[...aheadUnits].join(', ')}, which isn’t due for release yet. That's WIP that will sit and flood the floor.`});
+      if(st.held>0.5) issues.push({sev:'warn',type:'Held work',text:`${fmtH(st.held)} h on hold-up codes: ${[...new Set(st.open.filter(i=>i.j.hold).map(i=>i.j.hold))].join(', ')}.`});
+    }
+    const status=s.kind==='buffer'?'buffer':(!cap&&st.rem>0)?'warn':issues.some(i=>i.sev==='crit')?'crit':issues.length?'warn':(st.budget>0?'good':'idle');
+    return {...st,cap,capDay,items,series,worst,firstBreach,needWk,rate,ahead,q,qRem,issues,status};
+  });
+  const work=stations.filter(x=>x.s.kind!=='buffer'&&x.cap>0&&x.budget>0);
+  const constraint=work.slice().sort((a,b)=>b.rate-a.rate)[0]||null;
+
+  // release check
+  const absorb=+cfg.absorbPct;
+  units.forEach((u,i)=>{
+    const prev=units[i-1];
+    if(u.started){
+      if(u.release>T){u.rel='warn';u.relTxt=`Started ${diffD(u.release,T)} days before its release date. Pushed, not pulled.`}
+      else if(u.feedRem>0.5&&u.need<T){u.rel='crit';u.relTxt=`Feeder work overdue: ${fmtH(u.feedRem)} h still open.`}
+      else {u.rel='good';u.relTxt=u.feedRem>0.5?'In work':'Feeder work complete'}
+    }else{
+      if(T<u.release){u.rel='mute';u.relTxt=`Hold. Don’t cut until ${fmtD(u.release)}.`}
+      else if(prev&&prev.feedBud&&100*prev.feedRem/prev.feedBud>absorb){u.rel='warn';u.relTxt=`Due, but hold: ${prev.unit} still has ${Math.round(100*prev.feedRem/prev.feedBud)}% of feeder work open (limit ${absorb}%).`}
+      else if(T>u.need){u.rel='crit';u.relTxt='Late: should already be through the feeders. Release now and expedite.'}
+      else {u.rel='good';u.relTxt='Release now: inside the rope.'}
+    }
+  });
+  const next=units.find(u=>!u.started)||null;
+
+  // breaks by owner
+  const breaks=[];
+  stations.forEach(x=>x.issues.forEach(i=>breaks.push({...i,owner:x.s.owner||'Unassigned',code:x.s.code})));
+  units.forEach(u=>{if(u.rel==='crit'||u.rel==='warn')breaks.push({sev:u.rel,type:'Release',text:`${u.unit}: ${u.relTxt}`,owner:'Planning',code:u.unit})});
+
+  const noProg=data.jobs.filter(j=>j.actual>0&&j.pct===0&&!j.complete);
+  return {T,P,stations,S:Object.fromEntries(stations.map(x=>[x.s.code,x])),units,next,constraint,breaks,noProg,
+    ul:stations.filter(x=>x.s.role==='unitline'&&x.s.kind!=='buffer'),feed:stations.filter(x=>x.s.role!=='unitline'&&x.s.kind!=='buffer'&&(x.budget>0||x.cap>0))};
+}
+
+/* ---------- render ---------- */
+const ICON={crit:'✕',warn:'!',good:'✓',buffer:'▭',idle:'–',mute:'⏸'};
+const LABEL={crit:'Breaking flow',warn:'At risk',good:'Flowing',buffer:'Buffer / laydown',idle:'No work',mute:'Hold'};
+const pill=(sev,txt)=>`<span class="pill ${sev==='buffer'||sev==='idle'?'mute':sev}">${ICON[sev]||''} ${esc(txt??LABEL[sev])}</span>`;
+const sevRank={crit:0,warn:1,good:2,idle:3,buffer:4};
+
+function render(){
+  R=compute();
+  renderSrc();renderChain();renderKpis();renderMap();renderDetail();renderOwners();renderRelease();renderTable();renderTrust();
+}
+function renderSrc(){
+  $('#src').innerHTML=`<span>Data: <b>${esc(data.name)}</b> · ${fmtH(data.rows)} rows</span><span>As at <b>${fmtD(R.T)}</b></span><span>${data.kind==='sample'?pill('warn','Made-up sample. Open an export to use real data'):pill('good','Read on this device only. Nothing uploaded')}</span>`;
+}
+function renderChain(){
+  const T=R.T, P=R.P, u0=R.units[0];
+  const ulCap=R.ul.reduce((a,x)=>a+x.cap,0), ulNeed=R.ul.reduce((a,x)=>a+x.needWk,0);
+  const onLine=R.units.filter(u=>u.entry<=T).length;
+  const fBad=R.feed.filter(x=>x.status==='crit');
+  const tight=R.feed.filter(x=>x.cap>0).sort((a,b)=>b.rate-a.rate)[0];
+  const ulSev=R.ul.some(x=>x.status==='crit')?'crit':R.ul.some(x=>x.status==='warn')?'warn':'good';
+  $('#chain').innerHTML=`
+   <div class="link drum"><div class="k">Drum · sets the beat</div><div class="t">${esc(cfg.drum.name)}</div>
+     <div class="v">Takes 1 unit every <b>${P} days</b>.<br>Next due: <b>${u0?esc(u0.unit)+' on '+fmtD(u0.drum):'–'}</b></div></div>
+   <div class="arrow"><span>←</span>pulls</div>
+   <div class="link"><div class="k">Unit line · works to the beat</div><div class="t">${pill(ulSev)} </div>
+     <div class="v">Needs ≈<b>${fmtH(ulNeed)} h/wk</b> to keep pace; has <b>${fmtH(ulCap)} h/wk</b>.<br>${onLine} unit${onLine===1?'':'s'} on the line now.</div></div>
+   <div class="arrow"><span>←</span>pulls</div>
+   <div class="link"><div class="k">Feeders · supply on demand</div><div class="t">${fBad.length?pill('crit',fBad.length+' breaking flow'):pill('good','All keeping up')}</div>
+     <div class="v">${tight?`Tightest against the beat: <b>${esc(tight.s.code)}</b>, needs ${fmtH(tight.needWk)} of ${fmtH(tight.cap)} h/wk (${tight.rate.toFixed(2)}×).`:'No feeder capacity set yet.'}</div></div>`;
+}
+function renderKpis(){
+  const open=R.stations.reduce((a,x)=>a+x.rem,0), held=R.stations.reduce((a,x)=>a+x.held,0), ahead=R.stations.reduce((a,x)=>a+x.ahead,0);
+  const c=R.constraint, n=R.next;
+  const k=(l,v,s)=>`<div class="kpi card" style="padding:10px 12px"><div class="l">${l}</div><div class="n">${v}</div><div class="s">${s}</div></div>`;
+  $('#kpis').innerHTML=
+    k('Constraint (by the data)',c?esc(c.s.code):'–',c?`${c.rate.toFixed(2)}× of capacity needed to keep the beat`:'Set capacities to find it')+
+    k('Next release',n?esc(n.unit):'–',n?`${pill(n.rel)} ${esc(n.relTxt)}`:'All units already started')+
+    k('Open work',fmtH(open)+' h',`${fmtH(held)} h of it on hold`)+
+    k('Done ahead of pull',fmtH(ahead)+' h','WIP on units not yet due for release')+
+    k('Stations breaking flow',R.stations.filter(x=>x.status==='crit').length,`${R.stations.filter(x=>x.status==='warn').length} more at risk`);
+}
+
+function wrapText(t,max){t=String(t);return t.length>max?t.slice(0,max-1)+'…':t}
+function drumName(){const w=String(cfg.drum.name).split(' ');const l=[''];w.forEach(x=>{if((l[l.length-1]+' '+x).trim().length>10&&l[l.length-1])l.push(x);else l[l.length-1]=(l[l.length-1]+' '+x).trim()});return `<text class="code" x="${DRUM_BOX.x+8}" y="${DRUM_BOX.y+4}">${l.slice(0,2).map((t,i)=>`<tspan x="${DRUM_BOX.x+8}" dy="${i?13:0}">${esc(wrapText(t,11))}</tspan>`).join('')}</text>`}
+function renderMap(){
+  const svg=$('#map'); const tray=cfg.stations.filter(s=>s.unplaced);
+  const H=tray.length?450+Math.ceil(tray.length/8)*70+10:420;
+  svg.setAttribute('viewBox',`0 0 1000 ${H}`);
+  svg.classList.toggle('editing',editing);
+  let h='';
+  HALLS.forEach(a=>{h+=`<rect class="hall" x="${a.x}" y="${a.y}" width="${a.w}" height="${a.h}" rx="10"/><text class="halllbl" x="${a.x+10}" y="${a.y+16}">${a.n}</text>`});
+  if(tray.length) h+=`<text class="halllbl" x="10" y="440">NOT YET PLACED: TAP “MOVE STATIONS” AND DRAG ONTO THE MAP</text>`;
+  // drum box
+  const u0=R.units[0];
+  h+=`<g><rect x="${DRUM_BOX.x}" y="${DRUM_BOX.y-25}" width="${DRUM_BOX.w}" height="${DRUM_BOX.h+25}" rx="10" fill="var(--accent-bg)" stroke="var(--accent)" stroke-width="2"/>
+     <text class="halllbl" x="${DRUM_BOX.x+8}" y="${DRUM_BOX.y-9}" style="fill:var(--accent)">DRUM</text>
+     ${drumName()}
+     <text class="nm" x="${DRUM_BOX.x+8}" y="${DRUM_BOX.y+32}">1 unit every</text><text class="met" x="${DRUM_BOX.x+8}" y="${DRUM_BOX.y+47}">${R.P} days</text>
+     <text class="nm" x="${DRUM_BOX.x+8}" y="${DRUM_BOX.y+70}">Next due</text><text class="met" x="${DRUM_BOX.x+8}" y="${DRUM_BOX.y+85}">${u0?esc(u0.unit):'–'}</text><text class="nm" x="${DRUM_BOX.x+8}" y="${DRUM_BOX.y+99}">${u0?fmtD(u0.drum):''}</text>
+     <text class="nm" x="${DRUM_BOX.x+8}" y="${DRUM_BOX.y+DRUM_BOX.h-30}">Outside the</text><text class="nm" x="${DRUM_BOX.x+8}" y="${DRUM_BOX.y+DRUM_BOX.h-17}">building</text></g>`;
+  const colors={crit:['var(--crit-bg)','var(--crit)'],warn:['var(--warn-bg)','var(--warn)'],good:['var(--good-bg)','var(--good)'],idle:['var(--panel)','var(--line-strong)'],buffer:['var(--panel-2)','var(--line-strong)']};
+  cfg.stations.forEach(s=>{
+    const x=R.S[s.code]; if(!x) return; const [bg,fg]=colors[x.status]; const isSel=sel===s.code, isC=R.constraint&&R.constraint.s.code===s.code;
+    const chars=Math.max(6,Math.floor((s.w-12)/5.6));
+    let met='';
+    if(s.kind==='buffer') met='buffer';
+    else if(!x.cap&&x.rem>0) met='no capacity';
+    else if(x.budget>0) met=`${fmtW(x.q)} wk queued`;
+    h+=`<g class="st" data-code="${esc(s.code)}" transform="translate(${s.x},${s.y})" tabindex="0" role="button" aria-label="${esc(s.code)} ${esc(LABEL[x.status])}">
+      <rect width="${s.w}" height="${s.h}" rx="7" fill="${bg}" stroke="${isSel?'var(--accent)':fg}" stroke-width="${isSel?3.5:x.status==='buffer'?1.5:2}" ${s.kind==='buffer'?'stroke-dasharray="5 4"':''}/>
+      <text class="code" x="8" y="17">${esc(wrapText(s.code,Math.floor((s.w-30)/6.8)))}</text>
+      <text class="nm" x="8" y="31">${esc(wrapText(s.name,chars))}</text>
+      ${s.h>=55?`<text class="met" x="8" y="${s.h-10}" style="fill:${x.status==='buffer'||x.status==='idle'?'var(--muted)':fg}">${ICON[x.status]} ${met}</text>`:''}
+      ${s.role==='unitline'&&s.h>90?`<text class="nm" x="8" y="47">Pulled by the drum · pulls feeders</text>`:''}
+      ${isC?`<g transform="translate(${s.w-22},5)"><rect width="17" height="17" rx="4" fill="var(--ink)"/><text x="8.5" y="12.5" text-anchor="middle" style="fill:var(--panel);font-size:10px;font-weight:800">C</text></g>`:''}
+    </g>`;
+  });
+  svg.innerHTML=h;
+  $('#legend').innerHTML=['crit','warn','good','buffer'].map(k=>pill(k)).join('')+`<span class="pill mute"><b style="background:var(--ink);color:var(--panel);border-radius:3px;padding:0 4px">C</b> Constraint by the data</span>`;
+}
+function renderDetail(){
+  const box=$('#detail'); const x=sel&&R.S[sel];
+  if(!x){box.innerHTML='<p class="empty">Tap a station on the map to see its load against capacity, what it owes the unit line, and its open job cards.</p>';return}
+  const s=x.s;
+  const st=(l,n)=>`<div class="stat"><div class="l">${l}</div><div class="n">${n}</div></div>`;
+  let h=`<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><h2 style="font-family:var(--mono)">${esc(s.code)}</h2><div class="hint" style="margin:0">${esc(s.name)} · ${s.role==='unitline'?'Unit line (pulled by drum)':s.kind==='buffer'?'Buffer / laydown':'Feeder'} · Owner: ${esc(s.owner||'not set')}</div></div>${pill(x.status)}</div>`;
+  if(s.kind==='buffer'){box.innerHTML=h+`<p class="note">Buffer limits (rack slots, bays) aren’t set yet. In a later version this will show fill against its physical limit.</p>`;return}
+  h+=`<div class="stats">${st('Open work (all units)',fmtH(x.rem)+' h')}${st('In front of it now',fmtH(x.qRem)+' h')}${st('On hold',fmtH(x.held)+' h')}${st('Capacity',x.cap?fmtH(x.cap)+' h/wk':'not set')}${st('Weeks queued',x.cap?fmtW(x.q):'–')}${st('Units it serves',x.units.size)}${st('Needed to keep the beat',fmtH(x.needWk)+' h/wk')}${st('Done ahead of pull',fmtH(x.ahead)+' h')}</div>`;
+  h+=x.issues.length?`<ul class="msgs">${x.issues.map(i=>`<li>${pill(i.sev,i.type)}<span>${esc(i.text)}</span></li>`).join('')}</ul>`:`<p class="note">Keeping up with the pull from the unit line.</p>`;
+  h+=`<h2 style="margin-top:12px;font-size:.9rem">Work needed vs capacity available</h2><div class="chartlegend"><span><i style="border-color:var(--accent)"></i>Work needed by date (cumulative)</span><span><i style="border-color:var(--muted);border-top-style:dashed"></i>Capacity available from today</span></div><div class="chartbox" id="cbox">${chartSvg(x)}<div class="tip" id="tip"></div></div>`;
+  const rows=x.items.slice(0,40);
+  h+=`<h2 style="margin-top:12px;font-size:.9rem">Open job cards (${x.items.length})</h2><div class="tablewrap"><table><thead><tr><th>Job card</th><th>Unit</th><th>Needed</th><th class="n">Left h</th><th class="n">%</th><th>Hold</th></tr></thead><tbody>${rows.map(i=>`<tr><td>${esc(i.j.job)}</td><td>${esc(i.j.unit||'–')}</td><td style="${i.need&&i.need<R.T?'color:var(--crit);font-weight:700':''}">${fmtD(i.need)}</td><td class="n">${fmtH(i.rem)}</td><td class="n">${Math.round(i.j.pct)}</td><td>${esc(i.j.hold||'')}</td></tr>`).join('')}</tbody></table></div>`;
+  box.innerHTML=h; wireChart(x);
+}
+function chartSvg(x){
+  const W=520,H=210,m={l:44,r:12,t:10,b:26};
+  const T=R.T, ser=x.series; if(!ser.length) return '<p class="note">No dated open work.</p>';
+  const end=addD(d0(new Date(Math.max(+addD(T,14),...ser.map(p=>+p.d)))),3), days=diffD(end,T);
+  const yMax=Math.max(ser[ser.length-1].cum,days*x.capDay)*1.08||1;
+  const X=d=>m.l+(W-m.l-m.r)*diffD(d,T)/days, Y=v=>H-m.b-(H-m.t-m.b)*v/yMax;
+  let g='';
+  const ticks=4; for(let i=0;i<=ticks;i++){const v=yMax*i/ticks; g+=`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)" stroke-width="1"/><text x="${m.l-6}" y="${Y(v)+3.5}" text-anchor="end" font-size="10" fill="var(--muted)">${fmtH(v)}</text>`}
+  [T,addD(T,days/2),end].forEach((d,i)=>{g+=`<text x="${X(d)}" y="${H-8}" text-anchor="${['start','middle','end'][i]}" font-size="10" fill="var(--muted)">${i===0?'Today':fmtD(d)}</text>`});
+  let p=`M${X(T)},${Y(0)}`, prev=0;
+  ser.forEach(pt=>{p+=` L${X(pt.d)},${Y(prev)} L${X(pt.d)},${Y(pt.cum)}`;prev=pt.cum});
+  p+=` L${X(end)},${Y(prev)}`;
+  g+=`<path d="M${X(T)},${Y(0)} L${X(end)},${Y(days*x.capDay)}" stroke="var(--muted)" stroke-width="2" stroke-dasharray="5 4" fill="none"/>`;
+  g+=`<path d="${p}" stroke="var(--accent)" stroke-width="2" fill="none" stroke-linejoin="round"/>`;
+  if(x.worst){const w=x.worst, pt=ser.find(q=>q.unit===w.unit&&+q.d===+(w.need<T?T:w.need))||ser[ser.length-1];
+    g+=`<circle cx="${X(pt.d)}" cy="${Y(pt.cum)}" r="5" fill="var(--crit)" stroke="var(--panel)" stroke-width="2"/><text x="${Math.min(X(pt.d)+8,W-m.r-80)}" y="${Math.max(Y(pt.cum)+4,m.t+10)}" font-size="10.5" font-weight="700" fill="var(--ink)">Short ${fmtH(w.short)} h</text>`}
+  g+=`<line id="xh" x1="0" x2="0" y1="${m.t}" y2="${H-m.b}" stroke="var(--line-strong)" stroke-width="1" style="display:none"/><rect id="hit" x="${m.l}" y="${m.t}" width="${W-m.l-m.r}" height="${H-m.t-m.b}" fill="transparent"/>`;
+  chartSvg.geo={W,H,m,T,days,end};
+  return `<svg id="chart" viewBox="0 0 ${W} ${H}" width="100%" style="display:block" role="img" aria-label="Cumulative work needed versus capacity">${g}</svg>`;
+}
+function wireChart(x){
+  const svg=$('#chart'), tip=$('#tip'); if(!svg||!chartSvg.geo) return; const {W,m,T,days}=chartSvg.geo;
+  const move=e=>{const r=svg.getBoundingClientRect(); const vx=(e.clientX-r.left)*W/r.width; const dd=Math.max(0,Math.min(days,Math.round((vx-m.l)/(W-m.l-m.r)*days))); const d=addD(T,dd);
+    const need=x.series.filter(p=>p.d<=d).reduce((a,p)=>Math.max(a,p.cum),0), avail=dd*x.capDay, px=m.l+(W-m.l-m.r)*dd/days;
+    const xh=svg.querySelector('#xh'); xh.setAttribute('x1',px);xh.setAttribute('x2',px);xh.style.display='';
+    tip.style.display='block'; tip.innerHTML=`<b>${fmtD(d)}</b><br>Needed by then: ${fmtH(need)} h<br>Capacity by then: ${fmtH(avail)} h${need>avail+0.5?`<br><b style="color:var(--crit)">Short ${fmtH(need-avail)} h</b>`:''}`;
+    const left=px*r.width/W; tip.style.left=Math.min(left+10,r.width-tip.offsetWidth)+'px'; tip.style.top='8px';};
+  const hit=svg.querySelector('#hit'); hit.addEventListener('pointermove',move); hit.addEventListener('pointerdown',move);
+  hit.addEventListener('pointerleave',()=>{tip.style.display='none';svg.querySelector('#xh').style.display='none'});
+}
+function boardText(){
+  const g={}; R.breaks.forEach(b=>(g[b.owner]=g[b.owner]||[]).push(b));
+  return g;
+}
+function renderOwners(){
+  const g=boardText(); const owners=Object.keys(g).sort((a,b)=>(g[b].filter(i=>i.sev==='crit').length-g[a].filter(i=>i.sev==='crit').length)||natCmp(a,b));
+  $('#owners').innerHTML=owners.length?owners.map(o=>{const list=g[o].sort((a,b)=>sevRank[a.sev]-sevRank[b.sev]); const c=list.filter(i=>i.sev==='crit').length;
+    return `<div class="owner"><h3><span>${esc(o)}</span>${c?pill('crit',c+' breaking'):pill('warn',list.length+' at risk')}</h3><ul>${list.map(b=>`<li>${pill(b.sev,'')}<div class="what"><span class="st">${esc(b.code)}</span> · <b>${esc(b.type)}</b><br>${esc(b.text)}</div></li>`).join('')}</ul></div>`}).join(''):'<p class="note">Nothing breaking flow. Every station is keeping up with the pull.</p>';
+}
+function renderRelease(){
+  const P=R.P;
+  $('#relHint').innerHTML=`Rope: a unit's feeder work is needed ${cfg.drum.slaDays} days before it enters the unit line. It can be released (cut) no earlier than <b>${cfg.ropeWeeks} weeks</b> before that, and only once the unit ahead has less than <b>${cfg.absorbPct}%</b> of its feeder work left. Each unit enters the line ${cfg.drum.ulStations} beats (${cfg.drum.ulStations*P} days) before it's due at ${esc(cfg.drum.name)}.`;
+  $('#release').innerHTML=`<thead><tr><th>Unit</th><th>Due at ${esc(cfg.drum.name)}</th><th>Enters unit line</th><th>Feeders needed by</th><th>Release from</th><th class="n">Feeder work done</th><th>Signal</th></tr></thead><tbody>${R.units.map(u=>`<tr><td><b>${esc(u.unit)}</b></td><td>${fmtD(u.drum)}</td><td>${fmtD(u.entry)}${u.entry<=R.T?' <span class="pill mute">on line</span>':''}</td><td>${fmtD(u.need)}</td><td>${fmtD(u.release)}</td><td class="n">${Math.round(u.feedPct)}%</td><td>${pill(u.rel,'')} ${esc(u.relTxt)}</td></tr>`).join('')||'<tr><td colspan="7">No units with open work. Map a unit / node column to use this.</td></tr>'}</tbody>`;
+}
+function renderTable(){
+  const rows=R.stations.filter(x=>x.status!=='idle').sort((a,b)=>(sevRank[a.status]-sevRank[b.status])||(b.rate-a.rate));
+  $('#stable').innerHTML=`<thead><tr><th>Station</th><th>Status</th><th class="n">Open h</th><th class="n">Held h</th><th class="n">Capacity h/wk</th><th class="n">Weeks queued</th><th class="n">Beat needs h/wk</th><th class="n">× capacity</th><th class="n">Ahead of pull h</th><th>Owner</th></tr></thead><tbody>${rows.map(x=>`<tr class="click" data-code="${esc(x.s.code)}"><td><b style="font-family:var(--mono)">${esc(x.s.code)}</b><br><span style="color:var(--muted)">${esc(x.s.name)}</span></td><td>${pill(x.status)}</td><td class="n">${fmtH(x.rem)}</td><td class="n">${fmtH(x.held)}</td><td class="n">${x.cap?fmtH(x.cap):'–'}</td><td class="n">${x.cap?fmtW(x.q):'–'}</td><td class="n">${x.s.kind==='buffer'?'–':fmtH(x.needWk)}</td><td class="n">${x.cap&&x.budget?x.rate.toFixed(2):'–'}</td><td class="n">${fmtH(x.ahead)}</td><td>${esc(x.s.owner||'')}</td></tr>`).join('')}</tbody>`;
+}
+function renderTrust(){
+  const by={}; R.noProg.forEach(j=>splitRes(j.resource).forEach(c=>by[c]=(by[c]||0)+1));
+  const top=Object.entries(by).sort((a,b)=>b[1]-a[1]).slice(0,8);
+  $('#trust').innerHTML=`
+   <p style="margin:0 0 8px">${pill(R.noProg.length?'warn':'good',R.noProg.length+' job cards with hours booked but 0% progress')}${top.length?` <span class="hint">Most at: ${top.map(([c,n])=>`<b>${esc(c)}</b> (${n})`).join(', ')}</span>`:''}</p>
+   <p class="note">Progress is updated weekly by supervisors, so remaining hours can be out by up to a week. Job cards with hours booked but no progress make the load look bigger than it is.</p>
+   <p class="note">B20 budgets don’t include the complexity uplift, so complex units understate the real work. Treat “days late” as a floor, not a forecast.</p>
+   <p class="note">Capacity here is planned (heads × shifts × ${cfg.hoursPerHead} h). Version 2 will compare it with demonstrated output from weekly snapshots. Keep saving one export every week, same filter, same day.</p>`;
+}
+
+/* ---------- interaction ---------- */
+$('#map').addEventListener('click',e=>{if(editing)return;const g=e.target.closest('.st');if(!g)return;sel=g.dataset.code;renderMap();renderDetail();if(innerWidth<1100)$('#detail').scrollIntoView({behavior:'smooth',block:'start'})});
+$('#map').addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.closest('.st')){e.preventDefault();e.target.closest('.st').dispatchEvent(new MouseEvent('click',{bubbles:true}))}});
+$('#stable').addEventListener('click',e=>{const tr=e.target.closest('tr[data-code]');if(!tr)return;sel=tr.dataset.code;renderMap();renderDetail();$('#detail').scrollIntoView({behavior:'smooth',block:'start'})});
+// drag
+let drag=null;
+function svgPt(e){const svg=$('#map'),pt=svg.createSVGPoint();pt.x=e.clientX;pt.y=e.clientY;return pt.matrixTransform(svg.getScreenCTM().inverse())}
+$('#map').addEventListener('pointerdown',e=>{if(!editing)return;const g=e.target.closest('.st');if(!g)return;const s=cfg.stations.find(s=>s.code===g.dataset.code);const p=svgPt(e);drag={s,g,dx:p.x-s.x,dy:p.y-s.y};g.setPointerCapture(e.pointerId);e.preventDefault()});
+$('#map').addEventListener('pointermove',e=>{if(!drag)return;const p=svgPt(e);drag.s.x=Math.round((p.x-drag.dx)/5)*5;drag.s.y=Math.round((p.y-drag.dy)/5)*5;drag.g.setAttribute('transform',`translate(${drag.s.x},${drag.s.y})`)});
+$('#map').addEventListener('pointerup',()=>{if(!drag)return;if(drag.s.y<420)delete drag.s.unplaced;drag=null;saveCfg();renderMap()});
+$('#bEdit').onclick=()=>{editing=!editing;$('#bEdit').classList.toggle('on',editing);$('#bEdit').textContent=editing?'Done moving':'Move stations';renderMap()};
+
+$('#bCopy').onclick=()=>{
+  const g=boardText(); let t=`FLOW BREAKS as at ${fmtD(R.T)} (${data.name})\n`;
+  Object.keys(g).sort(natCmp).forEach(o=>{t+=`\n${o}\n`;g[o].sort((a,b)=>sevRank[a.sev]-sevRank[b.sev]).forEach(b=>t+=`  [${b.sev==='crit'?'BREAKING':'AT RISK'}] ${b.code}: ${b.type}. ${b.text}\n`)});
+  const done=()=>{$('#bCopy').textContent='Copied ✓';setTimeout(()=>$('#bCopy').textContent='Copy for IWT board',1600)};
+  if(navigator.clipboard)navigator.clipboard.writeText(t).then(done,()=>fallbackCopy(t,done));else fallbackCopy(t,done);
+};
+function fallbackCopy(t,done){const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');done()}catch(e){}ta.remove()}
+
+document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
+$('#bSample').onclick=()=>{buildSample();sel=null;render()};
+
+/* theme */
+const themes=['auto','light','dark'];
+function applyTheme(t){if(t==='auto')document.documentElement.removeAttribute('data-theme');else document.documentElement.setAttribute('data-theme',t);store.set(LS+'.theme',t)}
+applyTheme(store.get(LS+'.theme')||'auto');
+$('#bTheme').onclick=()=>{const c=store.get(LS+'.theme')||'auto';applyTheme(themes[(themes.indexOf(c)+1)%3])};
+
+/* settings */
+$('#bSettings').onclick=()=>{
+  $('#sDrumName').value=cfg.drum.name;$('#sPulse').value=cfg.drum.pulseDays;$('#sFirst').value=cfg.drum.firstDate;$('#sUlSt').value=cfg.drum.ulStations;$('#sSla').value=cfg.drum.slaDays;
+  $('#sHph').value=cfg.hoursPerHead;$('#sAmber').value=cfg.queueAmber;$('#sRed').value=cfg.queueRed;$('#sRope').value=cfg.ropeWeeks;$('#sAbsorb').value=cfg.absorbPct;
+  $('#sDate').value=cfg.dataDate||'';$('#sPrefix').value=cfg.prefixFilter;$('#sCrew').checked=!!cfg.stripCrew;$('#sSeq').value=seqArr().join('\n');$('#sFirst').value=data.kind==='sample'?data.first:cfg.drum.firstDate;$('#sFirst').disabled=$('#sDate').disabled=data.kind==='sample';
+  $('#dSet').showModal();
+};
+$('#setOk').onclick=()=>{
+  const num=(id,d)=>{const v=parseFloat($(id).value);return isFinite(v)?v:d};
+  cfg.drum={name:$('#sDrumName').value||'Blast & paint',pulseDays:Math.max(1,num('#sPulse',20)),firstDate:(data.kind!=='sample'&&$('#sFirst').value)||cfg.drum.firstDate,ulStations:Math.max(1,num('#sUlSt',5)),slaDays:Math.max(0,num('#sSla',2))};
+  cfg.hoursPerHead=num('#sHph',28.5);cfg.queueAmber=num('#sAmber',2);cfg.queueRed=num('#sRed',4);cfg.ropeWeeks=num('#sRope',6);cfg.absorbPct=num('#sAbsorb',50);
+  cfg.dataDate=$('#sDate').value||'';cfg.prefixFilter=$('#sPrefix').value;cfg.stripCrew=$('#sCrew').checked;
+  const sq=$('#sSeq').value.split('\n').map(s=>s.trim()).filter(Boolean); if(data.kind==='sample')data.seq=sq;else cfg.sequence=sq;
+  saveCfg();$('#dSet').close();render();
+};
+
+/* stations editor */
+function stRow(s,i){return `<tr data-i="${i}"><td><b style="font-family:var(--mono);font-size:.8rem">${esc(s.code)}</b></td><td><input data-f="name" value="${esc(s.name)}"></td>
+  <td><select data-f="kind"><option value="work"${s.kind==='work'?' selected':''}>Work</option><option value="buffer"${s.kind==='buffer'?' selected':''}>Buffer</option></select></td>
+  <td><select data-f="role"><option value="feeder"${s.role!=='unitline'?' selected':''}>Feeder</option><option value="unitline"${s.role==='unitline'?' selected':''}>Unit line</option></select></td>
+  <td><input data-f="heads" type="number" min="0" value="${s.heads??0}" style="width:64px"></td><td><input data-f="shifts" type="number" min="0" value="${s.shifts??0}" style="width:56px"></td>
+  <td><input data-f="cap" type="number" min="0" value="${s.cap??''}" placeholder="${fmtH(capOf({...s,cap:null}))}" style="width:84px"></td>
+  <td><input data-f="owner" value="${esc(s.owner||'')}"></td><td><button class="btn small" data-del="${i}" title="Remove">✕</button></td></tr>`}
+function openStations(){
+  $('#stHph').textContent=cfg.hoursPerHead;
+  $('#stTable').innerHTML=`<thead><tr><th>Code</th><th>Name</th><th>Type</th><th>Role</th><th>Heads / shift</th><th>Shifts</th><th>Override h/wk</th><th>Owner</th><th></th></tr></thead><tbody>${cfg.stations.map(stRow).join('')}</tbody>`;
+  $('#dSt').showModal();
+}
+$('#bStations').onclick=openStations;
+$('#stTable').addEventListener('click',e=>{const b=e.target.closest('[data-del]');if(b)b.closest('tr').remove()});
+$('#stOk').onclick=()=>{
+  const keep=[];
+  $('#stTable').querySelectorAll('tbody tr').forEach(tr=>{const s=cfg.stations[+tr.dataset.i];tr.querySelectorAll('[data-f]').forEach(inp=>{const f=inp.dataset.f;let v=inp.value;if(['heads','shifts','cap'].includes(f))v=v===''?null:+v;s[f]=v});keep.push(s)});
+  cfg.stations=keep;saveCfg();$('#dSt').close();render();
+};
+$('#stPrune').onclick=()=>{const keep=new Set(R.stations.filter(x=>x.budget>0).map(x=>x.s.code));const n=cfg.stations.length;cfg.stations=cfg.stations.filter(s=>keep.has(s.code)||s.kind==='buffer'&&data.kind==='sample');alert(`Removed ${n-cfg.stations.length} stations with no job cards in the current data.`);saveCfg();$('#dSt').close();render()};
+$('#stReset').onclick=()=>{if(!confirm('Replace your station setup with the sample stations?'))return;cfg.stations=JSON.parse(JSON.stringify(SAMPLE_STATIONS));saveCfg();$('#dSt').close();render()};
+$('#stExport').onclick=()=>{const {mapping,...rest}=cfg;const b=new Blob([JSON.stringify({...rest,mapping},null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='flow-setup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
+$('#stImport').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const s=JSON.parse(await f.text());const d=defaultConfig();cfg={...d,...s,drum:{...d.drum,...(s.drum||{})}};saveCfg();$('#dSt').close();render()}catch(err){alert('That file isn’t a valid setup file.')}e.target.value=''};
+
+/* ---------- file import ---------- */
+const FIELDS=[
+ {k:'job',label:'Job card',req:true,g:/job|card|work ?order|activity|^jc/i},
+ {k:'resource',label:'Machine resource / workstation',req:true,g:/machine|resource|work ?station|work ?centre|work ?center/i},
+ {k:'budget',label:'Budget / planned hours',req:true,g:/budget|planned ?h|plan ?hrs|^pv|bac|estimate/i},
+ {k:'pct',label:'% complete',req:true,g:/%|percent|progress|pct/i},
+ {k:'unit',label:'Unit / node',g:/unit|node|block/i},
+ {k:'status',label:'Status',g:/status|state/i},
+ {k:'hold',label:'Hold-up code',g:/hold/i},
+ {k:'pStart',label:'Planned start',g:/plan.*start|^start|early start/i},
+ {k:'pFinish',label:'Planned finish',g:/plan.*fin|^finish|end|early fin/i},
+ {k:'actual',label:'Actual hours',g:/actual ?h|^ac$|booked|actual hrs|^actual$/i},
+ {k:'desc',label:'Description',g:/desc/i},
+];
+let pending=null;
+function loadScript(src){return new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>no(new Error('Could not load the spreadsheet reader. Check your internet connection, or save the export as CSV.'));document.head.appendChild(s)})}
+function parseCSV(text){const rows=[];let row=[],f='',q=false;for(let i=0;i<text.length;i++){const c=text[i];if(q){if(c==='"'){if(text[i+1]==='"'){f+='"';i++}else q=false}else f+=c}else if(c==='"')q=true;else if(c===','){row.push(f);f=''}else if(c==='\n'||c==='\r'){if(c==='\r'&&text[i+1]==='\n')i++;row.push(f);rows.push(row);row=[];f=''}else f+=c}if(f!==''||row.length){row.push(f);rows.push(row)}return rows}
+$('#file').onchange=async e=>{
+  const f=e.target.files[0]; e.target.value=''; if(!f) return;
+  try{
+    let rows;
+    if(/\.csv$/i.test(f.name)) rows=parseCSV(await f.text());
+    else{ if(!window.XLSX) await loadScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
+      const wb=XLSX.read(await f.arrayBuffer(),{type:'array',cellDates:true}); const ws=wb.Sheets[wb.SheetNames[0]];
+      rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:''}); }
+    const hi=rows.findIndex(r=>r.filter(c=>String(c).trim()!=='').length>=3);
+    if(hi<0) throw new Error('Couldn’t find a header row in that file.');
+    const headers=rows[hi].map((h,i)=>String(h).trim()||('Column '+(i+1)));
+    pending={name:f.name,headers,rows:rows.slice(hi+1).filter(r=>r.some(c=>String(c).trim()!==''))};
+    openMapping();
+  }catch(err){alert(err.message||String(err))}
+};
+function openMapping(){
+  const {headers}=pending, used=new Set(), m=cfg.mapping||{};
+  const guess={}; FIELDS.forEach(F=>{let h=m[F.k]&&headers.includes(m[F.k])?m[F.k]:null; if(!h) h=headers.find(x=>!used.has(x)&&F.g.test(x))||''; if(h)used.add(h); guess[F.k]=h});
+  $('#mapForm').innerHTML=FIELDS.map(F=>`<label>${F.label}${F.req?' *':''}<select data-k="${F.k}"><option value="">(none)</option>${headers.map(h=>`<option${h===guess[F.k]?' selected':''}>${esc(h)}</option>`).join('')}</select></label>`).join('');
+  $('#mapInfo').textContent=`${pending.name}: ${pending.rows.length.toLocaleString()} rows, ${headers.length} columns. Fields marked * are needed. Without “Unit / node” the drum timing and release check can’t work.`;
+  $('#mapErr').textContent=''; $('#dMap').showModal();
+}
+const num=v=>{if(typeof v==='number')return v;const n=parseFloat(String(v).replace(/[,%\s]/g,''));return isFinite(n)?n:0};
+function toDate(v){
+  if(v instanceof Date&&!isNaN(v))return d0(v);
+  if(typeof v==='number'&&v>20000&&v<80000)return d0(new Date(Math.round((v-25569)*DAY)+new Date().getTimezoneOffset()*60000));
+  const s=String(v||'').trim(); if(!s)return null;
+  let m=/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/.exec(s); if(m){let y=+m[3];if(y<100)y+=2000;return new Date(y,+m[2]-1,+m[1])}
+  m=/^(\d{4})-(\d{2})-(\d{2})/.exec(s); if(m)return new Date(+m[1],+m[2]-1,+m[3]);
+  const d=new Date(s); return isNaN(d)?null:d0(d);
+}
+$('#mapOk').onclick=()=>{
+  const map={}; $('#mapForm').querySelectorAll('select').forEach(s=>map[s.dataset.k]=s.value);
+  const miss=FIELDS.filter(F=>F.req&&!map[F.k]); if(miss.length){$('#mapErr').textContent='Please choose: '+miss.map(F=>F.label).join(', ');return}
+  const idx={}; Object.entries(map).forEach(([k,h])=>idx[k]=h?pending.headers.indexOf(h):-1);
+  const get=(r,k)=>idx[k]>=0?r[idx[k]]:'';
+  let jobs=pending.rows.map(r=>{const status=String(get(r,'status')||'').trim(), hold=String(get(r,'hold')||'').trim();
+    return {job:String(get(r,'job')||'').trim(),desc:String(get(r,'desc')||''),resource:String(get(r,'resource')||''),unit:String(get(r,'unit')||'').trim(),
+      budget:num(get(r,'budget')),pct:num(get(r,'pct')),status,hold:/^(0|none|-|n\/a)?$/i.test(hold)?'':hold,pStart:toDate(get(r,'pStart')),pFinish:toDate(get(r,'pFinish')),actual:num(get(r,'actual'))}}).filter(j=>j.resource&&j.budget>0);
+  const maxPct=Math.max(0,...jobs.map(j=>j.pct)); if(maxPct>0&&maxPct<=1.0001) jobs.forEach(j=>j.pct*=100);
+  jobs.forEach(j=>{j.pct=Math.max(0,Math.min(100,j.pct));j.complete=j.pct>=99.95||/complet|closed|finish|cmpl|done|tech.?comp/i.test(j.status)});
+  if(!jobs.length){$('#mapErr').textContent='No rows had both a workstation and budget hours above zero. Check the column choices.';return}
+  cfg.mapping=map;
+  data={kind:'file',name:pending.name,jobs,rows:pending.rows.length}; pending=null; saveCfg(); $('#dMap').close(); sel=null; render();
+};
+
+/* ---------- start ---------- */
+buildSample(); render();
+</script>
+</body>
+</html>
