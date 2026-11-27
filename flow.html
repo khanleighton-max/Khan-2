@@ -78,7 +78,7 @@
   svg.map .st{cursor:pointer}
   svg.map.editing .st{cursor:move}
   svg.map text{font-family:var(--sans);fill:var(--ink);pointer-events:none}
-  svg.map .code{font-family:var(--mono);font-weight:700;font-size:11px}
+  svg.map .code{font-family:var(--mono);font-weight:700;font-size:10.5px}
   svg.map .nm{font-size:9.5px;fill:var(--ink-soft)}
   svg.map .met{font-size:11px;font-weight:700}
   svg.map .hall{fill:var(--hall);stroke:var(--line);stroke-width:1}
@@ -178,6 +178,15 @@
     <div class="owners" id="owners" style="margin-top:12px"></div>
   </section>
 
+  <section class="card" id="mapCard">
+    <div class="maphead">
+      <div><h2>Workstation mapping</h2><p class="hint" style="margin:0">The Gantt has no workstation column, so each job card is matched in this order: workstation list (if added) → workstation column → a code in the work description → your rules. Anything left over stays visible as “not mapped”; nothing is dropped.</p></div>
+      <div class="actions"><button class="btn small" id="bRules">Edit rules</button><label class="btn small" for="joinFile">Add workstation list…</label><input type="file" id="joinFile" class="sr" accept=".xlsx,.xls,.xlsm,.csv"></div>
+    </div>
+    <div id="mapStats" style="margin-top:10px"></div>
+    <div class="tablewrap"><table id="unmTable"></table></div>
+  </section>
+
   <section class="card">
     <h2>Release check: when can we cut the next unit?</h2>
     <p class="hint" id="relHint"></p>
@@ -203,12 +212,34 @@
   <fieldset><legend>Filters</legend><div class="form">
     <label>Keep only project<small>Blank = all projects</small><input id="mProj" placeholder="880011"></label>
     <label>Keep only workstations starting with<small>Comma separated. Blank = all</small><input id="mPrefix"></label>
-    <label>Unit pattern (optional)<small>Pulls the unit out of a longer value, e.g. <code>V\d+</code> or <code>^(.{6})</code>. Blank = use whole value</small><input id="mUnitPat"></label>
+    <label>Keep only activities starting with<small>e.g. 5S for structure. Comma separated. Blank = all</small><input id="mAct"></label>
+    <label>Keep only work orders ending with<small>e.g. PREP, ASSY. Blank = all</small><input id="mWo"></label>
+    <label>Keep only trades<small>e.g. SWB, SWW. Blank = all</small><input id="mTrades"></label>
+    <label>Unit pattern (optional)<small>Pulls the unit out of the unit column, e.g. <code>V\d+</code>. Blank = whole value</small><input id="mUnitPat"></label>
+    <label>Node pattern<small>Finds the node in the description (its first letter is used by the rules)</small><input id="mNodePat"></label>
   </div></fieldset>
   <div class="form" id="mapForm"></div>
   <p class="hint" id="mapInfo" style="margin-top:12px"></p>
   <div class="err" id="mapErr"></div>
   <div class="foot"><button class="btn" data-close>Cancel</button><button class="btn primary" id="mapOk">Use these columns</button></div>
+</div></dialog>
+
+<!-- Rules -->
+<dialog id="dRules"><div class="dlg">
+  <h2>Workstation rules</h2>
+  <p class="hint">One rule per line: <code>[node letters] pattern -> STATION</code>. The first rule that matches wins. Node letters are optional: <code>[E]</code> = bulkhead nodes, <code>[DE]</code> = D or E, leave it out for any. The pattern is matched against the job description (case doesn’t matter); use <code>|</code> for “or”, e.g. <code>[E] manual seam|fair and seam -> 20S_MANSEA</code>. Use <code>-</code> as the station to exclude work that isn’t B20 (e.g. block consolidation). Lines starting with <code>#</code> are notes.</p>
+  <textarea id="rulesText" style="min-height:340px" spellcheck="false"></textarea>
+  <div class="err" id="rulesErr"></div>
+  <div class="foot"><button class="btn" data-close>Cancel</button><button class="btn primary" id="rulesOk">Save rules</button></div>
+</div></dialog>
+
+<!-- Join -->
+<dialog id="dJoin"><div class="dlg">
+  <h2>Add a workstation list</h2>
+  <p class="hint">Use another AVEVA report that lists job cards with their machine resource. It’s matched on job card and overrides the rules. It’s read on this device only.</p>
+  <div class="form"><label>Job card column<select id="jKey"></select></label><label>Workstation column<select id="jRes"></select></label></div>
+  <p class="hint" id="jInfo" style="margin-top:10px"></p>
+  <div class="foot"><button class="btn" data-close>Cancel</button><button class="btn primary" id="jOk">Use this list</button></div>
 </div></dialog>
 
 <!-- Settings -->
@@ -217,7 +248,8 @@
   <fieldset><legend>Drum: blast &amp; paint</legend><div class="form">
     <label>Drum name<input id="sDrumName"></label>
     <label>Drum beat (days per unit)<small>Blast &amp; paint takes one unit every N days</small><input type="number" id="sPulse" min="1"></label>
-    <label>Next unit due at the drum<small>Date the first unit in the sequence must reach blast &amp; paint</small><input type="date" id="sFirst"></label>
+    <label>Unit timing<small>Real data: use each unit’s planned unit-line finish, or space units evenly at the drum beat</small><select id="sTiming"><option value="plan">From the plan</option><option value="beat">Even drum beat</option></select></label>
+    <label>Next unit due at the drum<small>Date the first unit in the sequence must reach blast &amp; paint. Blank = take it from the plan</small><input type="date" id="sFirst"></label>
     <label>Unit line stations<small>A unit spends this many beats on the line</small><input type="number" id="sUlSt" min="1"></label>
     <label>Feeder lead (days)<small>Feeder work must be done this many days before the unit enters the line</small><input type="number" id="sSla" min="0"></label>
   </div></fieldset>
@@ -299,8 +331,8 @@ const DRUM_BOX={x:905,y:55,w:88,h:340};
 
 function defaultConfig(){
   return {hoursPerHead:28.5,dataDate:'',prefixFilter:'',stripCrew:true,
-    drum:{name:'Blast & paint',pulseDays:20,firstDate:iso(addD(new Date(),14)),ulStations:5,slaDays:2},
-    queueAmber:2,queueRed:4,ropeWeeks:6,absorbPct:50,sequence:[],mapping:null,projectFilter:'880011',unitPattern:'',
+    drum:{name:'Blast & paint',pulseDays:20,firstDate:'',ulStations:5,slaDays:2,timing:'plan'},
+    queueAmber:2,queueRed:4,ropeWeeks:6,absorbPct:50,sequence:[],mapping:null,projectFilter:'880011',unitPattern:'',nodePattern:'\\b[A-Z]\\d{3}\\b',actPrefix:'',woSuffix:'',trades:'',rules:'',
     stations:JSON.parse(JSON.stringify(SAMPLE_STATIONS))};
 }
 function loadCfg(){
@@ -352,26 +384,49 @@ function passPrefix(c){if(data.kind==='sample')return true;const p=(cfg.prefixFi
 function ensureStation(code){
   let s=cfg.stations.find(s=>s.code===code); if(s) return s;
   const n=cfg.stations.filter(s=>s.unplaced).length;
+  if(code==='UNMAPPED'){s={code,name:'Not mapped to a station',kind:'unmapped',role:'feeder',heads:0,shifts:0,cap:null,owner:'',x:10,y:450,w:240,h:62,unplaced:true};cfg.stations.push(s);return s}
   s={code,name:code,kind:'work',role:/UNITLN|UNIT-LINE|UNITFB/i.test(code)?'unitline':'feeder',heads:0,shifts:1,cap:null,owner:'',w:115,h:62,x:10+(n%8)*123,y:450+Math.floor(n/8)*70,unplaced:true};
   cfg.stations.push(s); return s;
 }
-const capOf=s=>s.kind==='buffer'?0:(+s.cap>0?+s.cap:(+s.heads||0)*(+s.shifts||0)*(+cfg.hoursPerHead||0));
+const capOf=s=>s.kind==='buffer'||s.kind==='unmapped'?0:(+s.cap>0?+s.cap:(+s.heads||0)*(+s.shifts||0)*(+cfg.hoursPerHead||0));
 
+let _rc={t:null,v:null};
+function parseRules(text){
+  if(_rc.t===text) return _rc.v; const rules=[],errors=[];
+  String(text||'').split('\n').forEach((line,i)=>{const l=line.trim(); if(!l||l.startsWith('#'))return;
+    const m=/^(?:\[([A-Za-z ]*)\]\s*)?(.+?)\s*->\s*(\S+)\s*$/.exec(l); if(!m){errors.push(`Line ${i+1}: needs “pattern -> STATION”`);return}
+    const node=m[1]||'',pat=m[2],st=m[3];
+    try{rules.push({node:node.toUpperCase().replace(/[^A-Z]/g,''),re:new RegExp(pat,'i'),station:st,src:l})}catch(e){errors.push(`Line ${i+1}: ${e.message}`)}});
+  _rc={t:text,v:{rules,errors}}; return _rc.v;
+}
+function resolve(j,rules){
+  if(data.join&&data.join[j.job]){const c=splitRes(data.join[j.job]).filter(passPrefix);if(c.length)return{codes:c,src:'join'}}
+  if(j.resource&&String(j.resource).trim()){const c=splitRes(j.resource).filter(passPrefix);return c.length?{codes:c,src:'column'}:{codes:[],src:'excluded'}}
+  if(j.wcodes&&j.wcodes.length){const c=j.wcodes.map(baseCode).filter(passPrefix);if(c.length)return{codes:[c[0]],src:'workdesc'}}
+  for(const r of rules){ if(r.node&&!(j.node&&r.node.includes(j.node[0].toUpperCase())))continue; if(r.re.test(j.desc||'')) return r.station==='-'?{codes:[],src:'excluded'}:{codes:[baseCode(r.station)],src:'rule'} }
+  return {codes:['UNMAPPED'],src:'unmapped'};
+}
+const remOf=j=>j.complete?0:(j.rem!=null?j.rem:Math.max(0,j.budget*(1-j.pct/100)));
+function phraseOf(j){let t=String(j.desc||'');try{if(cfg.unitPattern)t=t.replace(new RegExp(cfg.unitPattern,'gi'),'');if(cfg.nodePattern)t=t.replace(new RegExp(cfg.nodePattern,'gi'),'')}catch(e){}return t.replace(/\s+/g,' ').trim()||'(no description)'}
 function compute(){
   const T=today(), P=Math.max(1,+cfg.drum.pulseDays||20), rope=(+cfg.ropeWeeks||0)*7;
   const S={}; let added=false;
-  const getS=c=>{if(!S[c]){const s=ensureStation(c);if(s.unplaced)added=true;S[c]={s,rem:0,held:0,budget:0,open:[],all:[],units:new Set(),noProg:0,sup:{}}}return S[c]};
+  const getS=c=>{if(!S[c]){const s=ensureStation(c);if(s.unplaced)added=true;S[c]={s,rem:0,held:0,budget:0,open:[],all:[],units:new Set(),noProg:0,noHrs:0,sup:{}}}return S[c]};
   cfg.stations.forEach(s=>getS(s.code));
-  const U={};
+  const U={}, {rules,errors:ruleErrors}=parseRules(cfg.rules);
+  const MS={join:0,column:0,workdesc:0,rule:0,unmapped:0,excluded:0}, MJ={...MS}, unm={};
   for(const j of data.jobs){
-    const codes=splitRes(j.resource).filter(passPrefix); if(!codes.length) continue;
-    const rem=j.complete?0:Math.max(0,j.budget*(1-j.pct/100));
+    const r=resolve(j,rules), rem=remOf(j);
+    MS[r.src]+=rem; if(!j.complete)MJ[r.src]++;
+    if(r.src==='unmapped'&&!j.complete){const ph=phraseOf(j),k=(j.node?j.node[0].toUpperCase():'')+'|'+ph;const o=unm[k]||(unm[k]={phrase:ph,node:j.node?j.node[0].toUpperCase():'',n:0,h:0});o.n++;o.h+=rem}
+    const codes=data.kind==='sample'?r.codes.filter(c=>S[c]):r.codes; if(!codes.length) continue;
     for(const c of codes){
       const st=getS(c), sh=1/codes.length, it={j,rem:rem*sh,budget:j.budget*sh,done:j.budget*sh*Math.min(100,j.pct)/100};
       st.all.push(it); st.budget+=it.budget; if(j.unit) st.units.add(j.unit);
       if(it.rem>0.01){st.open.push(it);st.rem+=it.rem;if(j.hold)st.held+=it.rem;if(j.sup)st.sup[j.sup]=(st.sup[j.sup]||0)+1}
       if(j.actual>0&&j.pct===0&&!j.complete) st.noProg++;
-      if(j.unit){
+      if(!j.complete&&!(j.budget>0)&&!(rem>0)) st.noHrs++;
+      if(j.unit&&st.s.kind!=='unmapped'){
         const a=U[j.unit]||(U[j.unit]={unit:j.unit,feedRem:0,feedBud:0,ulRem:0,ulBud:0,started:false,firstUL:null,first:null,openHrs:0});
         if(st.s.role==='unitline'){a.ulRem+=it.rem;a.ulBud+=it.budget;if(j.pStart&&(!a.firstUL||j.pStart<a.firstUL))a.firstUL=j.pStart}
         else if(st.s.kind!=='buffer'){a.feedRem+=it.rem;a.feedBud+=it.budget;if(j.pct>0||j.actual>0||j.complete)a.started=true}
@@ -384,12 +439,17 @@ function compute(){
   // drum sequence
   const live=Object.values(U).filter(a=>a.openHrs>0.01).map(a=>a.unit);
   const far=new Date(8.64e15);
-  const cur=seqArr();
-  const auto=live.filter(u=>!cur.includes(u)).sort((a,b)=>{const A=U[a],B=U[b];return ((A.firstUL||A.first||far)-(B.firstUL||B.first||far))||natCmp(a,b)});
+  const planMode=data.kind!=='sample'&&cfg.drum.timing!=='beat';
+  const planDrum={}; for(const st of Object.values(S)) if(st.s.role==='unitline') for(const it of st.all){const u=it.j.unit,f=it.j.pFinish;if(u&&f&&(!planDrum[u]||f>planDrum[u]))planDrum[u]=f}
+  const cur=planMode?[]:seqArr();
+  const auto=live.filter(u=>!cur.includes(u)).sort(planMode?(a,b)=>((planDrum[a]||far)-(planDrum[b]||far))||natCmp(a,b):(a,b)=>{const A=U[a],B=U[b];return ((A.firstUL||A.first||far)-(B.firstUL||B.first||far))||natCmp(a,b)});
   const seq=cur.filter(u=>live.includes(u)).concat(auto);
-  if(data.kind==='sample')data.seq=seq;else cfg.sequence=seq;
-  const first=(data.kind==='sample'?fromIso(data.first):fromIso(cfg.drum.firstDate))||addD(T,14);
-  const units=seq.map((u,i)=>{const a=U[u],drum=addD(first,i*P),entry=addD(drum,-(+cfg.drum.ulStations||1)*P),need=addD(entry,-(+cfg.drum.slaDays||0));
+  if(data.kind==='sample')data.seq=seq;else if(!planMode)cfg.sequence=seq;
+  let derived=null; if(seq.length){for(const st of Object.values(S)) if(st.s.role==='unitline') for(const it of st.all) if(it.j.unit===seq[0]&&it.j.pFinish&&(!derived||it.j.pFinish>derived)) derived=it.j.pFinish}
+  const set=data.kind==='sample'?fromIso(data.first):fromIso(cfg.drum.firstDate);
+  const first=set||derived||addD(T,14), firstSrc=planMode?'unitplan':set?'set':derived?'plan':'guess';
+  let prevDrum=null;
+  const units=seq.map((u,i)=>{const a=U[u];let drum=planMode&&planDrum[u]?d0(planDrum[u]):planMode&&prevDrum?addD(prevDrum,P):addD(first,i*P);prevDrum=drum;const entry=addD(drum,-(+cfg.drum.ulStations||1)*P),need=addD(entry,-(+cfg.drum.slaDays||0));
     return {...a,slot:i,drum,entry,need,release:addD(need,-rope),feedPct:a.feedBud?100*(1-a.feedRem/a.feedBud):100}});
   const UI={}; units.forEach(u=>UI[u.unit]=u);
   const needOf=(st,j)=>{const u=UI[j.unit];if(u)return st.s.role==='unitline'?u.drum:u.need;return j.pFinish||null};
@@ -405,12 +465,12 @@ function compute(){
     const nu=st.units.size, perUnit=nu?st.budget/nu:0, needWk=perUnit/(P/7);
     const rate=cap?needWk/cap:(needWk>0?Infinity:0);
     let ahead=0; const aheadUnits=new Set();
-    for(const it of st.all){const u=UI[it.j.unit]; if(u&&u.release>T&&it.done>0.01){ahead+=it.done;aheadUnits.add(u.unit)}}
-    const inQ=it=>{const u=UI[it.j.unit];if(!u)return true;return s.role==='unitline'?u.entry<=T:(u.started||u.release<=T)};
+    for(const it of st.all){const u=UI[it.j.unit]; if(u&&(s.role==='unitline'?u.entry>T:u.release>T)&&it.done>0.01){ahead+=it.done;aheadUnits.add(u.unit)}}
+    const inQ=it=>{if(it.j.released===false)return false;const u=UI[it.j.unit];if(!u)return true;return s.role==='unitline'?u.entry<=T:(u.started||u.release<=T)};
     const qRem=items.filter(inQ).reduce((a,it)=>a+it.rem,0);
     const q=cap?qRem/cap:(qRem>0?Infinity:0);
     const issues=[];
-    if(s.kind!=='buffer'){
+    if(s.kind==='work'){
       if(!cap&&st.rem>0) issues.push({sev:'warn',type:'No capacity',text:`${fmtH(st.rem)} h of open work but no capacity set. Add heads and shifts.`});
       if(cap&&rate>1) issues.push({sev:'crit',type:'Can’t keep the drum beat',text:`Needs ≈${fmtH(needWk)} h/wk to supply one unit every ${P} days; has ${fmtH(cap)} h/wk (${rate.toFixed(2)}×).`});
       if(cap&&worst) issues.push({sev:'crit',type:s.role==='unitline'?'Will miss the drum':'Will starve the unit line',text:`First unit hit: ${firstBreach.unit} (needed ${fmtD(firstBreach.need)}), short ${fmtH(firstBreach.short)} h at current capacity.`+(worst.unit!==firstBreach.unit?` The gap grows to ${fmtH(worst.short)} h (≈${isFinite(worst.late)?Math.ceil(worst.late):'?'} days) by ${worst.unit}.`:` About ${isFinite(worst.late)?Math.ceil(worst.late):'?'} days late.`)});
@@ -418,13 +478,16 @@ function compute(){
       else if(cap&&q>cfg.queueRed) issues.push({sev:'crit',type:'Queue too long',text:`${fmtW(q)} weeks of released work queued (red above ${cfg.queueRed}).`});
       else if(cap&&q>cfg.queueAmber) issues.push({sev:'warn',type:'Queue building',text:`${fmtW(q)} weeks of released work queued (amber above ${cfg.queueAmber}).`});
       if(ahead>0.5) issues.push({sev:'warn',type:'Working ahead of pull',text:`${fmtH(ahead)} h already done on ${[...aheadUnits].join(', ')}, which isn’t due for release yet. That's WIP that will sit and flood the floor.`});
-      if(st.held>0.5) issues.push({sev:'warn',type:'Held work',text:`${fmtH(st.held)} h on hold-up codes: ${[...new Set(st.open.filter(i=>i.j.hold).map(i=>i.j.hold))].join(', ')}.`});
+      if(st.held>0.5){const hj=st.open.filter(i=>i.j.hold), age=Math.max(0,...hj.map(i=>i.j.holdAge||0));
+        issues.push({sev:'warn',type:'Held work',text:`${fmtH(st.held)} h on ${hj.length} held job card${hj.length===1?'':'s'}: ${[...new Set(hj.flatMap(i=>i.j.hold.split(' · ')))].slice(0,8).join(', ')}.`+(age?` Oldest constraint set ${age} days ago.`:'')});}
+      const nr=items.filter(it=>it.j.released===false&&it.need&&diffD(it.need,T)<=14);
+      if(nr.length){const h=nr.reduce((a,it)=>a+it.rem,0), late=nr.some(it=>it.need<T); issues.push({sev:late?'crit':'warn',type:'Not released',owner:'Planning',text:`${fmtH(h)} h on ${nr.length} job card${nr.length===1?'':'s'} needed by ${fmtD(nr[nr.length-1].need)} ${late?'(some already overdue) ':''}still in planning, not released to the floor.`});}
     }
     const topSup=Object.entries(st.sup).sort((a,b)=>b[1]-a[1])[0], owner=s.owner||(topSup?topSup[0]:'')||'Unassigned';
-    const status=s.kind==='buffer'?'buffer':(!cap&&st.rem>0)?'warn':issues.some(i=>i.sev==='crit')?'crit':issues.length?'warn':(st.budget>0?'good':'idle');
+    const status=s.kind==='unmapped'?'unmapped':s.kind==='buffer'?'buffer':(!cap&&st.rem>0)?'warn':issues.some(i=>i.sev==='crit')?'crit':issues.length?'warn':(st.budget>0?'good':'idle');
     return {...st,owner,cap,capDay,items,series,worst,firstBreach,needWk,rate,ahead,q,qRem,issues,status};
   });
-  const work=stations.filter(x=>x.s.kind!=='buffer'&&x.cap>0&&x.budget>0);
+  const work=stations.filter(x=>x.s.kind==='work'&&x.cap>0&&x.budget>0);
   const constraint=work.slice().sort((a,b)=>b.rate-a.rate)[0]||null;
 
   // release check
@@ -446,27 +509,28 @@ function compute(){
 
   // breaks by owner
   const breaks=[];
-  stations.forEach(x=>x.issues.forEach(i=>breaks.push({...i,owner:x.owner,code:x.s.code})));
+  stations.forEach(x=>x.issues.forEach(i=>breaks.push({...i,owner:i.owner||x.owner,code:x.s.code})));
   units.forEach(u=>{if(u.rel==='crit'||u.rel==='warn')breaks.push({sev:u.rel,type:'Release',text:`${u.unit}: ${u.relTxt}`,owner:'Planning',code:u.unit})});
 
   const noProg=data.jobs.filter(j=>j.actual>0&&j.pct===0&&!j.complete);
-  return {T,P,stations,S:Object.fromEntries(stations.map(x=>[x.s.code,x])),units,next,constraint,breaks,noProg,
-    ul:stations.filter(x=>x.s.role==='unitline'&&x.s.kind!=='buffer'),feed:stations.filter(x=>x.s.role!=='unitline'&&x.s.kind!=='buffer'&&(x.budget>0||x.cap>0))};
+  return {T,P,firstSrc,stations,S:Object.fromEntries(stations.map(x=>[x.s.code,x])),units,next,constraint,breaks,noProg,MS,MJ,ruleErrors,
+    unmapped:Object.values(unm).sort((a,b)=>b.h-a.h),
+    ul:stations.filter(x=>x.s.role==='unitline'&&x.s.kind==='work'),feed:stations.filter(x=>x.s.role!=='unitline'&&x.s.kind==='work'&&(x.budget>0||x.cap>0))};
 }
 
 /* ---------- render ---------- */
-const ICON={crit:'✕',warn:'!',good:'✓',buffer:'▭',idle:'–',mute:'⏸'};
-const LABEL={crit:'Breaking flow',warn:'At risk',good:'Flowing',buffer:'Buffer / laydown',idle:'No work',mute:'Hold'};
-const pill=(sev,txt)=>`<span class="pill ${sev==='buffer'||sev==='idle'?'mute':sev}">${ICON[sev]||''} ${esc(txt??LABEL[sev])}</span>`;
-const sevRank={crit:0,warn:1,good:2,idle:3,buffer:4};
+const ICON={crit:'✕',warn:'!',good:'✓',buffer:'▭',idle:'–',mute:'⏸',unmapped:'?'};
+const LABEL={crit:'Breaking flow',warn:'At risk',good:'Flowing',buffer:'Buffer / laydown',idle:'No work',mute:'Hold',unmapped:'Not mapped'};
+const pill=(sev,txt)=>`<span class="pill ${sev==='buffer'||sev==='idle'||sev==='unmapped'?'mute':sev}">${ICON[sev]||''} ${esc(txt??LABEL[sev])}</span>`;
+const sevRank={crit:0,warn:1,good:2,unmapped:3,idle:4,buffer:5};
 
 function render(){
   R=compute();
-  renderSrc();renderChain();renderKpis();renderMap();renderDetail();renderOwners();renderRelease();renderTable();renderTrust();
+  renderSrc();renderChain();renderKpis();renderMap();renderDetail();renderOwners();renderMapping();renderRelease();renderTable();renderTrust();
 }
 function renderSrc(){
   const st=data.stats;
-  $('#src').innerHTML=`<span>Data: <b>${esc(data.name)}</b> · ${st?`${fmtH(st.read)} rows read → ${fmtH(st.inProj)} in project ${esc(st.projF||'(all)')} → ${fmtH(st.used)} with a workstation and planned hours${st.noRes?` (${fmtH(st.noRes)} had no workstation)`:''}`:fmtH(data.rows)+' rows'}</span><span>As at <b>${fmtD(R.T)}</b></span><span>${data.kind==='sample'?pill('warn','Made-up sample. Open an export to use real data'):pill('good','Read on this device only. Nothing uploaded')}</span>`;
+  $('#src').innerHTML=`<span>Data: <b>${esc(data.name)}</b> · ${st?`${fmtH(st.read)} rows read → ${fmtH(st.kept)} kept (${esc(st.filt||'no filters')}) → ${fmtH(st.open)} open job cards${st.noHrs?` · ${fmtH(st.noHrs)} open with no hours`:''}${st.noUnit?` · ${fmtH(st.noUnit)} open with no unit found`:''}`:fmtH(data.rows)+' rows'}</span><span>As at <b>${fmtD(R.T)}</b></span><span>${data.kind==='sample'?pill('warn','Made-up sample. Open an export to use real data'):pill('good','Read on this device only. Nothing uploaded')}</span>`;
 }
 function renderChain(){
   const T=R.T, P=R.P, u0=R.units[0];
@@ -477,7 +541,7 @@ function renderChain(){
   const ulSev=R.ul.some(x=>x.status==='crit')?'crit':R.ul.some(x=>x.status==='warn')?'warn':'good';
   $('#chain').innerHTML=`
    <div class="link drum"><div class="k">Drum · sets the beat</div><div class="t">${esc(cfg.drum.name)}</div>
-     <div class="v">Takes 1 unit every <b>${P} days</b>.<br>Next due: <b>${u0?esc(u0.unit)+' on '+fmtD(u0.drum):'–'}</b></div></div>
+     <div class="v">Takes 1 unit every <b>${P} days</b>.<br>Next due: <b>${u0?esc(u0.unit)+' on '+fmtD(u0.drum):'–'}</b>${u0&&data.kind!=='sample'?`<br><span style="font-size:.78rem;color:var(--muted)">${R.firstSrc==='unitplan'?'Each unit’s date comes from its planned unit-line finish':R.firstSrc==='set'?'Date set in Settings':R.firstSrc==='plan'?'Date from the plan (unit line finish). Change in Settings':'Placeholder date. Set it in Settings'}</span>`:''}</div></div>
    <div class="arrow"><span>←</span>pulls</div>
    <div class="link"><div class="k">Unit line · works to the beat</div><div class="t">${pill(ulSev)} </div>
      <div class="v">Needs ≈<b>${fmtH(ulNeed)} h/wk</b> to keep pace; has <b>${fmtH(ulCap)} h/wk</b>.<br>${onLine} unit${onLine===1?'':'s'} on the line now.</div></div>
@@ -515,19 +579,20 @@ function renderMap(){
      <text class="nm" x="${DRUM_BOX.x+8}" y="${DRUM_BOX.y+32}">1 unit every</text><text class="met" x="${DRUM_BOX.x+8}" y="${DRUM_BOX.y+47}">${R.P} days</text>
      <text class="nm" x="${DRUM_BOX.x+8}" y="${DRUM_BOX.y+70}">Next due</text><text class="met" x="${DRUM_BOX.x+8}" y="${DRUM_BOX.y+85}">${u0?esc(u0.unit):'–'}</text><text class="nm" x="${DRUM_BOX.x+8}" y="${DRUM_BOX.y+99}">${u0?fmtD(u0.drum):''}</text>
      <text class="nm" x="${DRUM_BOX.x+8}" y="${DRUM_BOX.y+DRUM_BOX.h-30}">Outside the</text><text class="nm" x="${DRUM_BOX.x+8}" y="${DRUM_BOX.y+DRUM_BOX.h-17}">building</text></g>`;
-  const colors={crit:['var(--crit-bg)','var(--crit)'],warn:['var(--warn-bg)','var(--warn)'],good:['var(--good-bg)','var(--good)'],idle:['var(--panel)','var(--line-strong)'],buffer:['var(--panel-2)','var(--line-strong)']};
+  const colors={crit:['var(--crit-bg)','var(--crit)'],warn:['var(--warn-bg)','var(--warn)'],good:['var(--good-bg)','var(--good)'],idle:['var(--panel)','var(--line-strong)'],buffer:['var(--panel-2)','var(--line-strong)'],unmapped:['var(--panel-2)','var(--muted)']};
   cfg.stations.forEach(s=>{
     const x=R.S[s.code]; if(!x) return; const [bg,fg]=colors[x.status]; const isSel=sel===s.code, isC=R.constraint&&R.constraint.s.code===s.code;
     const chars=Math.max(6,Math.floor((s.w-12)/5.6));
     let met='';
     if(s.kind==='buffer') met='buffer';
+    else if(s.kind==='unmapped') met=`${fmtH(x.rem)} h not mapped`;
     else if(!x.cap&&x.rem>0) met='no capacity';
-    else if(x.budget>0) met=`${fmtW(x.q)} wk queued`;
+    else if(x.budget>0) met=`${fmtW(x.q)} wk${s.w>=110?' queued':''}`;
     h+=`<g class="st" data-code="${esc(s.code)}" transform="translate(${s.x},${s.y})" tabindex="0" role="button" aria-label="${esc(s.code)} ${esc(LABEL[x.status])}">
-      <rect width="${s.w}" height="${s.h}" rx="7" fill="${bg}" stroke="${isSel?'var(--accent)':fg}" stroke-width="${isSel?3.5:x.status==='buffer'?1.5:2}" ${s.kind==='buffer'?'stroke-dasharray="5 4"':''}/>
-      <text class="code" x="8" y="17">${esc(wrapText(s.code,Math.floor((s.w-30)/6.8)))}</text>
+      <rect width="${s.w}" height="${s.h}" rx="7" fill="${bg}" stroke="${isSel?'var(--accent)':fg}" stroke-width="${isSel?3.5:x.status==='buffer'?1.5:2}" ${s.kind!=='work'?'stroke-dasharray="5 4"':''}/>
+      <text class="code" x="8" y="17">${esc(wrapText(s.code,Math.floor((s.w-(isC?30:12))/6.4)))}</text>
       <text class="nm" x="8" y="31">${esc(wrapText(s.name,chars))}</text>
-      ${s.h>=55?`<text class="met" x="8" y="${s.h-10}" style="fill:${x.status==='buffer'||x.status==='idle'?'var(--muted)':fg}">${ICON[x.status]} ${met}</text>`:''}
+      ${s.h>=55?`<text class="met" x="8" y="${s.h-10}" style="fill:${x.status==='buffer'||x.status==='idle'||x.status==='unmapped'?'var(--muted)':fg}">${ICON[x.status]} ${met}</text>`:''}
       ${s.role==='unitline'&&s.h>90?`<text class="nm" x="8" y="47">Pulled by the drum · pulls feeders</text>`:''}
       ${isC?`<g transform="translate(${s.w-22},5)"><rect width="17" height="17" rx="4" fill="var(--ink)"/><text x="8.5" y="12.5" text-anchor="middle" style="fill:var(--panel);font-size:10px;font-weight:800">C</text></g>`:''}
     </g>`;
@@ -541,12 +606,13 @@ function renderDetail(){
   const s=x.s;
   const st=(l,n)=>`<div class="stat"><div class="l">${l}</div><div class="n">${n}</div></div>`;
   let h=`<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><h2 style="font-family:var(--mono)">${esc(s.code)}</h2><div class="hint" style="margin:0">${esc(s.name)} · ${s.role==='unitline'?'Unit line (pulled by drum)':s.kind==='buffer'?'Buffer / laydown':'Feeder'} · Owner: ${esc(x.owner)}${!s.owner&&x.owner!=='Unassigned'?' (from the export)':''}</div></div>${pill(x.status)}</div>`;
+  if(s.kind==='unmapped'){box.innerHTML=h+`<p class="note">${fmtH(x.rem)} h of open work on ${x.open.length} job cards couldn’t be matched to a workstation. See “Workstation mapping” below to add rules.</p>`;return}
   if(s.kind==='buffer'){box.innerHTML=h+`<p class="note">Buffer limits (rack slots, bays) aren’t set yet. In a later version this will show fill against its physical limit.</p>`;return}
-  h+=`<div class="stats">${st('Open work (all units)',fmtH(x.rem)+' h')}${st('In front of it now',fmtH(x.qRem)+' h')}${st('On hold',fmtH(x.held)+' h')}${st('Capacity',x.cap?fmtH(x.cap)+' h/wk':'not set')}${st('Weeks queued',x.cap?fmtW(x.q):'–')}${st('Units it serves',x.units.size)}${st('Needed to keep the beat',fmtH(x.needWk)+' h/wk')}${st('Done ahead of pull',fmtH(x.ahead)+' h')}</div>`;
+  h+=`<div class="stats">${st('Open work (all units)',fmtH(x.rem)+' h')}${st('In front of it now',fmtH(x.qRem)+' h')}${st('On hold',fmtH(x.held)+' h')}${st('Capacity',x.cap?fmtH(x.cap)+' h/wk':'not set')}${st('Weeks queued',x.cap?fmtW(x.q):'–')}${st('Units it serves',x.units.size)}${x.noHrs?st('Open job cards with no hours',x.noHrs):''}${st('Needed to keep the beat',fmtH(x.needWk)+' h/wk')}${st('Done ahead of pull',fmtH(x.ahead)+' h')}</div>`;
   h+=x.issues.length?`<ul class="msgs">${x.issues.map(i=>`<li>${pill(i.sev,i.type)}<span>${esc(i.text)}</span></li>`).join('')}</ul>`:`<p class="note">Keeping up with the pull from the unit line.</p>`;
   h+=`<h2 style="margin-top:12px;font-size:.9rem">Work needed vs capacity available</h2><div class="chartlegend"><span><i style="border-color:var(--accent)"></i>Work needed by date (cumulative)</span><span><i style="border-color:var(--muted);border-top-style:dashed"></i>Capacity available from today</span></div><div class="chartbox" id="cbox">${chartSvg(x)}<div class="tip" id="tip"></div></div>`;
   const rows=x.items.slice(0,40);
-  h+=`<h2 style="margin-top:12px;font-size:.9rem">Open job cards (${x.items.length})</h2><div class="tablewrap"><table><thead><tr><th>Job card</th><th>Unit</th><th>Needed</th><th class="n">Left h</th><th class="n">%</th><th>Hold</th></tr></thead><tbody>${rows.map(i=>`<tr><td>${esc(i.j.job)}</td><td>${esc(i.j.unit||'–')}</td><td style="${i.need&&i.need<R.T?'color:var(--crit);font-weight:700':''}">${fmtD(i.need)}</td><td class="n">${fmtH(i.rem)}</td><td class="n">${Math.round(i.j.pct)}</td><td>${esc(i.j.hold||'')}</td></tr>`).join('')}</tbody></table></div>`;
+  h+=`<h2 style="margin-top:12px;font-size:.9rem">Open job cards (${x.items.length})</h2><div class="tablewrap"><table><thead><tr><th>Job card</th><th>Unit</th><th>Needed</th><th class="n">Left h</th><th class="n">%</th><th>Hold / state</th></tr></thead><tbody>${rows.map(i=>`<tr title="${esc(i.j.desc||'')}"><td>${esc(i.j.job)}<br><span style="color:var(--muted);font-size:.75rem">${esc(wrapText(i.j.desc||'',44))}</span></td><td>${esc(i.j.unit||'–')}</td><td style="${i.need&&i.need<R.T?'color:var(--crit);font-weight:700':''}">${fmtD(i.need)}</td><td class="n">${fmtH(i.rem)}</td><td class="n">${Math.round(i.j.pct)}</td><td>${esc([i.j.released===false?'Not released':'',i.j.hold||''].filter(Boolean).join(' · '))}${i.j.holdAge?` (${i.j.holdAge} d)`:''}</td></tr>`).join('')}</tbody></table></div>`;
   box.innerHTML=h; wireChart(x);
 }
 function chartSvg(x){
@@ -602,6 +668,7 @@ function renderTrust(){
   const top=Object.entries(by).sort((a,b)=>b[1]-a[1]).slice(0,8);
   $('#trust').innerHTML=`
    <p style="margin:0 0 8px">${pill(R.noProg.length?'warn':'good',R.noProg.length+' job cards with hours booked but 0% progress')}${top.length?` <span class="hint">Most at: ${top.map(([c,n])=>`<b>${esc(c)}</b> (${n})`).join(', ')}</span>`:''}</p>
+   ${data.kind==='file'&&data.stats?`<p class="note">${fmtH(data.stats.noHrs)} open job cards have no planned hours or ETC, so they add no load even though there’s work to do.${R.MS.unmapped>0.5?` ${fmtH(R.MS.unmapped)} open hours aren’t mapped to a station yet (see Workstation mapping).`:''} Remaining hours use ETC where it’s filled in, otherwise budget × (1 − % complete).</p>`:''}
    <p class="note">Progress is updated weekly by supervisors, so remaining hours can be out by up to a week. Job cards with hours booked but no progress make the load look bigger than it is.</p>
    <p class="note">B20 budgets don’t include the complexity uplift, so complex units understate the real work. Treat “days late” as a floor, not a forecast.</p>
    <p class="note">Capacity here is planned (heads × shifts × ${cfg.hoursPerHead} h). Version 2 will compare it with demonstrated output from weekly snapshots. Keep saving one export every week, same filter, same day.</p>`;
@@ -638,14 +705,14 @@ $('#bTheme').onclick=()=>{const c=store.get(LS+'.theme')||'auto';applyTheme(them
 
 /* settings */
 $('#bSettings').onclick=()=>{
-  $('#sDrumName').value=cfg.drum.name;$('#sPulse').value=cfg.drum.pulseDays;$('#sFirst').value=cfg.drum.firstDate;$('#sUlSt').value=cfg.drum.ulStations;$('#sSla').value=cfg.drum.slaDays;
+  $('#sDrumName').value=cfg.drum.name;$('#sTiming').value=cfg.drum.timing||'plan';$('#sPulse').value=cfg.drum.pulseDays;$('#sFirst').value=cfg.drum.firstDate;$('#sUlSt').value=cfg.drum.ulStations;$('#sSla').value=cfg.drum.slaDays;
   $('#sHph').value=cfg.hoursPerHead;$('#sAmber').value=cfg.queueAmber;$('#sRed').value=cfg.queueRed;$('#sRope').value=cfg.ropeWeeks;$('#sAbsorb').value=cfg.absorbPct;
   $('#sDate').value=cfg.dataDate||'';$('#sPrefix').value=cfg.prefixFilter;$('#sCrew').checked=!!cfg.stripCrew;$('#sSeq').value=seqArr().join('\n');$('#sFirst').value=data.kind==='sample'?data.first:cfg.drum.firstDate;$('#sFirst').disabled=$('#sDate').disabled=data.kind==='sample';
   $('#dSet').showModal();
 };
 $('#setOk').onclick=()=>{
   const num=(id,d)=>{const v=parseFloat($(id).value);return isFinite(v)?v:d};
-  cfg.drum={name:$('#sDrumName').value||'Blast & paint',pulseDays:Math.max(1,num('#sPulse',20)),firstDate:(data.kind!=='sample'&&$('#sFirst').value)||cfg.drum.firstDate,ulStations:Math.max(1,num('#sUlSt',5)),slaDays:Math.max(0,num('#sSla',2))};
+  cfg.drum={name:$('#sDrumName').value||'Blast & paint',pulseDays:Math.max(1,num('#sPulse',20)),firstDate:data.kind!=='sample'?$('#sFirst').value:cfg.drum.firstDate,ulStations:Math.max(1,num('#sUlSt',5)),slaDays:Math.max(0,num('#sSla',2)),timing:$('#sTiming').value};
   cfg.hoursPerHead=num('#sHph',28.5);cfg.queueAmber=num('#sAmber',2);cfg.queueRed=num('#sRed',4);cfg.ropeWeeks=num('#sRope',6);cfg.absorbPct=num('#sAbsorb',50);
   cfg.dataDate=$('#sDate').value||'';cfg.prefixFilter=$('#sPrefix').value;cfg.stripCrew=$('#sCrew').checked;
   const sq=$('#sSeq').value.split('\n').map(s=>s.trim()).filter(Boolean); if(data.kind==='sample')data.seq=sq;else cfg.sequence=sq;
@@ -678,40 +745,50 @@ $('#stImport').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{con
 
 /* ---------- file import ---------- */
 const FIELDS=[
- {k:'project',label:'Project',exact:['PROJ','PROJECT'],g:/^proj/i},
  {k:'job',label:'Job card',req:true,exact:['JOB','JOB_CARD','JOB CARD','WO'],g:/job.?card|work.?order|^jc/i},
- {k:'resource',label:'Workstation (machine resource)',req:true,exact:['MACHINE_RESOURCE','MACHINE RESOURCE','WORKSTATION'],g:/machine|work.?station|work.?cent/i,val:/^\d{2}[A-Z]{0,2}_[A-Z]/i},
  {k:'budget',label:'Budget / planned hours',req:true,exact:['PLANNED_HOURS','PLANNED_HRS','PLANNED HOURS','BUDGET_HOURS','PLANNED'],g:/planned.?h|budget|^bac$/i},
  {k:'pct',label:'% complete',req:true,exact:['PROGRESS','PERCENT_COMPLETE','% COMPLETE','PCT_COMPLETE'],g:/percent|%|pct/i},
- {k:'unit',label:'Unit / node',exact:['UNIT','NODE','UNIT_NODE'],g:/unit|node/i},
+ {k:'etc',label:'Hours remaining (ETC). Used instead of budget × (1 − %) when filled',exact:['ETC','HOURS_REMAINING']},
+ {k:'desc',label:'Job description (used by the mapping rules)',exact:['JOB_DESCR','JOB_DESC','DESCRIPTION'],g:/desc/i},
+ {k:'resource',label:'Workstation / machine resource column (if the file has one)',exact:['MACHINE_RESOURCE','MACHINE RESOURCE','WORKSTATION'],val:/^\d{2}[A-Z]{0,2}_[A-Z]/i},
+ {k:'wdesc',label:'Work description (scanned for codes like 20S_PNLSEA)',exact:['WORK_DESCRIPTION']},
+ {k:'unit',label:'Unit / node (use with the unit pattern)',exact:['UNIT','NODE','UNIT_NODE'],g:/^unit|^node/i},
+ {k:'project',label:'Project',exact:['PROJ','PROJECT'],g:/^proj/i},
+ {k:'act',label:'Activity (ACT)',exact:['ACT','ACTIVITY']},
+ {k:'wo',label:'Work order (WO)',exact:['WO','WORK_ORDER']},
+ {k:'trade',label:'Trade',exact:['RESOURCES','TRADE']},
  {k:'status',label:'Status',exact:['STATUS'],g:/^status/i},
- {k:'hold',label:'Hold-up code',g:/hold/i},
+ {k:'hold',label:'Release hold-up code',exact:['RELEASE_HOLD_UP','HOLD_UP'],g:/hold/i},
+ {k:'mfg',label:'Manufacture constraint code',exact:['MANUFACTURE']},
+ {k:'mfgSet',label:'Manufacture constraint set date',exact:['MANUFACTURE_SET_DATE']},
  {k:'pStart',label:'Planned start',exact:['START_DATE','PLANNED_START'],g:/plan.*start/i},
  {k:'pFinish',label:'Planned finish',exact:['FINISH_DATE','PLANNED_FINISH'],g:/plan.*fin/i},
  {k:'actual',label:'Actual hours',exact:['ACTUAL_HOURS','ACTUAL_HRS','ACTUAL HOURS'],g:/actual.?h/i},
- {k:'sup',label:'Supervisor (becomes the station owner)',exact:['JOB_SUPERVISOR','SUPERVISOR'],g:/supervis/i},
+ {k:'sup',label:'Supervisor (kept in memory only; becomes the station owner)',exact:['JOB_SUPERVISOR','SUPERVISOR'],g:/supervis/i},
  {k:'timeNow',label:'Report date (time now)',exact:['TIME_NOW','TIME NOW'],g:/time.?now|report.?date/i},
- {k:'desc',label:'Description',exact:['JOB_DESC','DESCRIPTION'],g:/desc/i},
 ];
 let pending=null;
 function loadScript(src){return new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>no(new Error('Could not load the spreadsheet reader. Check your internet connection, or save the export as CSV.'));document.head.appendChild(s)})}
 function parseCSV(text){const rows=[];let row=[],f='',q=false;for(let i=0;i<text.length;i++){const c=text[i];if(q){if(c==='"'){if(text[i+1]==='"'){f+='"';i++}else q=false}else f+=c}else if(c==='"')q=true;else if(c===','){row.push(f);f=''}else if(c==='\n'||c==='\r'){if(c==='\r'&&text[i+1]==='\n')i++;row.push(f);rows.push(row);row=[];f=''}else f+=c}if(f!==''||row.length){row.push(f);rows.push(row)}return rows}
-$('#file').onchange=async e=>{
-  const f=e.target.files[0]; e.target.value=''; if(!f) return;
-  try{
+async function readTable(f){
     let rows;
     if(/\.csv$/i.test(f.name)) rows=parseCSV(await f.text());
     else{ if(!window.XLSX) await loadScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
       const wb=XLSX.read(await f.arrayBuffer(),{type:'array',cellDates:true}); const ws=wb.Sheets[wb.SheetNames[0]];
+      if(ws['!ref']){const rg=XLSX.utils.decode_range(ws['!ref']);if(rg.e.c>79){rg.e.c=79;ws['!ref']=XLSX.utils.encode_range(rg)}}
       rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:''}); }
     const hi=rows.findIndex(r=>r.filter(c=>String(c).trim()!=='').length>=3);
     if(hi<0) throw new Error('Couldn’t find a header row in that file.');
     const colL=i=>{let s='';i++;while(i){const m=(i-1)%26;s=String.fromCharCode(65+m)+s;i=Math.floor((i-1)/26)}return s};
     const raw=rows[hi].map(h=>String(h).trim());
+    const cut=raw.findIndex((h,i)=>i>5&&(!h||/https?:|\n/.test(h))); if(cut>0) raw.length=cut;
     const headers=raw.map((h,i)=>!h?'Column '+colL(i):raw.indexOf(h)!==raw.lastIndexOf(h)?`${h} (col ${colL(i)})`:h);
-    pending={name:f.name,headers,rows:rows.slice(hi+1).filter(r=>r.some(c=>String(c).trim()!==''))};
-    openMapping();
-  }catch(err){alert(err.message||String(err))}
+    return {name:f.name,headers,rows:rows.slice(hi+1).filter(r=>r.some(c=>String(c).trim()!==''))};
+}
+$('#file').onchange=async e=>{
+  const f=e.target.files[0]; e.target.value=''; if(!f) return;
+  $('#src').innerHTML='<span>Reading '+esc(f.name)+'… a big export can take 10–20 seconds.</span>';
+  try{ pending=await readTable(f); openMapping(); }catch(err){alert(err.message||String(err)); renderSrc()}
 };
 function examples(i,n=3){if(i<0)return [];const out=[];for(const r of pending.rows){const v=r[i];const t=v instanceof Date?fmtD(v):String(v??'').trim();if(t&&!out.includes(t)){out.push(t);if(out.length>=n)break}}return out}
 function valueMatch(i,re){let n=0,hit=0;for(const r of pending.rows){const t=String(r[i]??'').trim();if(!t)continue;n++;if(re.test(t))hit++;if(n>=2000)break}return n?hit/n:0}
@@ -730,9 +807,9 @@ function openMapping(){
   $('#mapForm').querySelectorAll('select').forEach(sel=>{showEx(sel);sel.onchange=()=>showEx(sel)});
   $('#mProj').value=cfg.projectFilter??'880011';
   $('#mPrefix').value=cfg.prefixFilter||'20S_, 20U_, 20F_';
-  $('#mUnitPat').value=cfg.unitPattern||'';
-  const noRes=!guess.resource;
-  $('#mapInfo').innerHTML=`${esc(pending.name)}: ${pending.rows.length.toLocaleString()} rows, ${headers.length} columns. Fields marked * are needed. Without “Unit / node” the drum timing and release check can’t work.`+(noRes?`<br><b style="color:var(--warn)">No column with workstation codes like 20S_PLTCUT was found. Check which column holds the machine resource for project 880011 rows, and pick it above.</b>`:'');
+  $('#mUnitPat').value=cfg.unitPattern||'';$('#mNodePat').value=cfg.nodePattern||'';$('#mAct').value=cfg.actPrefix||'';$('#mWo').value=cfg.woSuffix||'';$('#mTrades').value=cfg.trades||'';
+  const noRes=!guess.resource&&!cfg.rules;
+  $('#mapInfo').innerHTML=`${esc(pending.name)}: ${pending.rows.length.toLocaleString()} rows, ${headers.length} columns. Fields marked * are needed. Without “Unit / node” the drum timing and release check can’t work.`+(noRes?`<br><b style="color:var(--warn)">No workstation column found. The app will map job cards to stations with rules on the job description. Load a setup file with rules (Stations &amp; capacity → Import setup), or build rules from the “Workstation mapping” panel after loading.</b>`:'');
   $('#mapErr').textContent=''; $('#dMap').showModal();
 }
 const num=v=>{if(typeof v==='number')return v;const n=parseFloat(String(v).replace(/[,%\s']/g,''));return isFinite(n)?n:0};
@@ -744,30 +821,78 @@ function toDate(v){
   m=/^(\d{4})-(\d{2})-(\d{2})/.exec(s); if(m)return new Date(+m[1],+m[2]-1,+m[3]);
   const d=new Date(s); return isNaN(d)?null:d0(d);
 }
+const listOf=v=>String(v||'').split(',').map(x=>x.trim().toUpperCase()).filter(Boolean);
 $('#mapOk').onclick=()=>{
   const map={}; $('#mapForm').querySelectorAll('select').forEach(s=>map[s.dataset.k]=s.value);
   const miss=FIELDS.filter(F=>F.req&&!map[F.k]); if(miss.length){$('#mapErr').textContent='Please choose: '+miss.map(F=>F.label).join(', ');return}
-  const projF=$('#mProj').value.trim(), upat=$('#mUnitPat').value.trim(); let re=null;
-  if(upat){try{re=new RegExp(upat,'i')}catch(e){$('#mapErr').textContent='The unit pattern isn’t valid: '+e.message;return}}
-  if(projF&&!map.project){$('#mapErr').textContent='To keep only project '+projF+', choose the Project column (or clear the project box).';return}
+  const projF=$('#mProj').value.trim(), upat=$('#mUnitPat').value.trim(), npat=$('#mNodePat').value.trim();
+  const acts=listOf($('#mAct').value), wos=listOf($('#mWo').value), trs=listOf($('#mTrades').value);
+  let re=null,nre=null;
+  try{if(upat)re=new RegExp(upat,'i');if(npat)nre=new RegExp(npat,'i')}catch(e){$('#mapErr').textContent='A pattern isn’t valid: '+e.message;return}
+  const need=[[projF,'project','Project'],[acts.length,'act','Activity (ACT)'],[wos.length,'wo','Work order (WO)'],[trs.length,'trade','Trade']].find(([on,k])=>on&&!map[k]);
+  if(need){$('#mapErr').textContent=`To use that filter, choose the ${need[2]} column (or clear the filter).`;return}
   const idx={}; Object.entries(map).forEach(([k,h])=>idx[k]=h?pending.headers.indexOf(h):-1);
+  const S=(r,k)=>idx[k]>=0?String(r[idx[k]]??'').trim():'';
   const get=(r,k)=>idx[k]>=0?r[idx[k]]:'';
-  const inProj=pending.rows.filter(r=>{if(!projF)return true;const v=String(get(r,'project')).trim();return v===projF||v.startsWith(projF)});
-  let asAt=null;
-  let jobs=inProj.map(r=>{const status=String(get(r,'status')||'').trim(), hold=String(get(r,'hold')||'').trim();
-    let unit=String(get(r,'unit')||'').trim(); if(re&&unit){const mm=re.exec(unit);if(mm)unit=mm[1]||mm[0]}
-    if(!asAt&&idx.timeNow>=0)asAt=toDate(get(r,'timeNow'));
-    return {job:String(get(r,'job')||'').trim(),desc:String(get(r,'desc')||''),resource:String(get(r,'resource')||''),unit,sup:String(get(r,'sup')||'').trim(),
-      budget:num(get(r,'budget')),pct:num(get(r,'pct')),status,hold:/^(0|no|none|-|n\/a)?$/i.test(hold)?'':hold,pStart:toDate(get(r,'pStart')),pFinish:toDate(get(r,'pFinish')),actual:num(get(r,'actual'))}});
-  const noRes=jobs.filter(j=>!j.resource.trim()).length, noHrs=jobs.filter(j=>j.resource.trim()&&!(j.budget>0)).length;
-  jobs=jobs.filter(j=>j.resource.trim()&&j.budget>0);
+  const kept=pending.rows.filter(r=>{
+    if(projF){const v=S(r,'project');if(!(v===projF||v.startsWith(projF)))return false}
+    if(acts.length){const v=S(r,'act').toUpperCase();if(!acts.some(a=>v.startsWith(a)))return false}
+    if(wos.length){const v=S(r,'wo').toUpperCase();if(!wos.some(a=>v.endsWith(a)))return false}
+    if(trs.length){const v=S(r,'trade').toUpperCase();if(!trs.includes(v))return false}
+    return true});
+  let asAt=null; if(idx.timeNow>=0) for(const r of kept){asAt=toDate(get(r,'timeNow'));if(asAt)break}
+  const T0=asAt||d0(new Date());
+  let jobs=kept.map(r=>{const status=S(r,'status'), hold=S(r,'hold'), mfg=S(r,'mfg'), desc=S(r,'desc'), wd=S(r,'wdesc');
+    let unit=S(r,'unit'); if(re&&unit){const mm=re.exec(unit);unit=mm?(mm[1]||mm[0]):''}
+    const node=nre&&desc?((nre.exec(desc)||[])[0]||''):'';
+    const susp=/suspend/i.test(status), set=toDate(get(r,'mfgSet'));
+    const holds=[/^(0|no|none|-|n\/a)?$/i.test(hold)?'':hold, mfg, susp?'Suspended':''].filter(Boolean);
+    const etcRaw=S(r,'etc');
+    return {job:S(r,'job'),desc,resource:S(r,'resource'),wcodes:wd.match(/\b\d{2}[A-Z]{1,2}_[A-Z]{3,}(?:\/\d+)?/g)||[],unit,node,sup:S(r,'sup'),
+      budget:num(get(r,'budget')),pct:num(get(r,'pct')),status,released:status?!/planning/i.test(status):true,hold:holds.join(' · '),holdAge:mfg&&set?Math.max(0,diffD(T0,set)):0,
+      rem:idx.etc>=0&&etcRaw!==''?Math.max(0,num(etcRaw)):null,pStart:toDate(get(r,'pStart')),pFinish:toDate(get(r,'pFinish')),actual:num(get(r,'actual'))}});
   const maxPct=Math.max(0,...jobs.map(j=>j.pct)); if(maxPct>0&&maxPct<=1.0001) jobs.forEach(j=>j.pct*=100);
-  jobs.forEach(j=>{j.pct=Math.max(0,Math.min(100,j.pct));j.complete=j.pct>=99.95||/complet|closed|finish|cmpl|done|tech.?comp/i.test(j.status)});
-  if(!jobs.length){$('#mapErr').textContent=`No usable rows: ${inProj.length} rows in project ${projF||'(any)'}, ${noRes} with no workstation, ${noHrs} with no planned hours. Check the column choices and the project number.`;return}
-  cfg.mapping=map; cfg.projectFilter=projF; cfg.prefixFilter=$('#mPrefix').value; cfg.unitPattern=upat;
-  data={kind:'file',name:pending.name,jobs,rows:pending.rows.length,asAt,stats:{read:pending.rows.length,inProj:inProj.length,projF,noRes,noHrs,used:jobs.length}};
+  jobs.forEach(j=>{j.pct=Math.max(0,Math.min(100,j.pct));j.complete=j.pct>=99.95||/complet|closed|finish|cmpl|done/i.test(j.status)});
+  if(!jobs.length){$('#mapErr').textContent=`No rows left after the filters (${pending.rows.length} read). Check the project number and filters.`;return}
+  cfg.mapping=map; cfg.projectFilter=projF; cfg.prefixFilter=$('#mPrefix').value; cfg.unitPattern=upat; cfg.nodePattern=npat; cfg.actPrefix=$('#mAct').value; cfg.woSuffix=$('#mWo').value; cfg.trades=$('#mTrades').value;
+  const open=jobs.filter(j=>!j.complete);
+  data={kind:'file',name:pending.name,jobs,rows:pending.rows.length,asAt,join:data.kind==='file'?data.join:null,
+    stats:{read:pending.rows.length,kept:jobs.length,open:open.length,noHrs:open.filter(j=>!(j.budget>0)&&!(j.rem>0)).length,noUnit:open.filter(j=>!j.unit).length,filt:[projF&&'project '+projF,acts.length&&'ACT '+acts.join('/'),wos.length&&'WO '+wos.join('/'),trs.length&&'trades '+trs.join('/')].filter(Boolean).join(', ')}};
   pending=null; saveCfg(); $('#dMap').close(); sel=null; render();
 };
+
+/* ---------- workstation mapping panel ---------- */
+function renderMapping(){
+  const box=$('#mapStats'), t=$('#unmTable');
+  if(data.kind==='sample'){box.innerHTML='<p class="note">The sample data already has a workstation on every job card, so no rules are needed. With a real Gantt export, this panel shows how each job card got its station and which descriptions still need a rule.</p>';t.innerHTML='';return}
+  const M=R.MS, J=R.MJ, tot=Object.values(M).reduce((a,b)=>a+b,0)||1;
+  const part=(k,l,sev)=>M[k]>0.5||J[k]?`<span class="pill ${sev}">${esc(l)}: ${fmtH(M[k])} h · ${J[k]} jobs · ${Math.round(100*M[k]/tot)}%</span>`:'';
+  const mapped=M.join+M.column+M.workdesc+M.rule;
+  box.innerHTML=`<p style="margin:0 0 8px"><b>${Math.round(100*mapped/Math.max(1,mapped+M.unmapped))}%</b> of open hours in scope are mapped to a workstation.</p><div class="legend">${part('join','From workstation list','good')}${part('column','From workstation column','good')}${part('workdesc','From work description','good')}${part('rule','From rules','good')}${part('unmapped','Not mapped','warn')}${part('excluded','Excluded (not B20 work)','mute')}</div>`+
+    (R.ruleErrors.length?`<p class="err">Rule problems: ${R.ruleErrors.map(esc).join('; ')}</p>`:'')+
+    (data.join?`<p class="hint">Workstation list loaded: ${Object.keys(data.join).length.toLocaleString()} job cards.</p>`:'');
+  const top=R.unmapped.slice(0,40);
+  const opts=`<option value="">Choose station…</option>`+cfg.stations.filter(s=>s.kind==='work').map(s=>`<option>${esc(s.code)}</option>`).join('')+`<option value="-">Exclude: not B20 work</option>`;
+  t.innerHTML=top.length?`<thead><tr><th>Node</th><th>Description (unit and node removed)</th><th class="n">Jobs</th><th class="n">Open h</th><th>Map to</th></tr></thead><tbody>${top.map((u,i)=>`<tr><td>${esc(u.node||'–')}</td><td>${esc(u.phrase)}</td><td class="n">${u.n}</td><td class="n">${fmtH(u.h)}</td><td style="white-space:nowrap"><select data-u="${i}" style="width:auto;max-width:170px">${opts}</select> <button class="btn small" data-add="${i}">Add rule</button></td></tr>`).join('')}</tbody>`:'<tbody><tr><td><span class="pill good">✓ Every job card in scope is mapped</span></td></tr></tbody>';
+  t.onclick=e=>{const b=e.target.closest('[data-add]');if(!b)return;const u=top[+b.dataset.add],st=t.querySelector(`select[data-u="${b.dataset.add}"]`).value;if(!st){alert('Choose a station first.');return}
+    const pat=u.phrase.replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/->/g,'-.');
+    cfg.rules=(cfg.rules?cfg.rules.replace(/\s*$/,'')+'\n':'')+`${u.node?'['+u.node+'] ':''}${pat} -> ${st}`; saveCfg(); render(); $('#mapCard').scrollIntoView({block:'start'})};
+}
+$('#bRules').onclick=()=>{$('#rulesText').value=cfg.rules||'';$('#rulesErr').textContent='';$('#dRules').showModal()};
+$('#rulesOk').onclick=()=>{const t=$('#rulesText').value;const {errors}=parseRules(t);if(errors.length){$('#rulesErr').textContent=errors.join('; ');return}cfg.rules=t;saveCfg();$('#dRules').close();render()};
+let pendingJoin=null;
+$('#joinFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{pendingJoin=await readTable(f);}catch(err){alert(err.message||String(err));return}
+  const h=pendingJoin.headers, pick=(re)=>h.find(x=>re.test(x))||'';
+  const resGuess=h.find((x,i)=>valueMatchT(pendingJoin,i,/^\d{2}[A-Z]{0,2}_[A-Z]/i)>=0.2)||pick(/machine|resource|work.?station/i);
+  $('#jKey').innerHTML=h.map(x=>`<option${x===pick(/^job$|job.?card/i)?' selected':''}>${esc(x)}</option>`).join('');
+  $('#jRes').innerHTML=h.map(x=>`<option${x===resGuess?' selected':''}>${esc(x)}</option>`).join('');
+  $('#jInfo').textContent=`${pendingJoin.name}: ${pendingJoin.rows.length.toLocaleString()} rows.`; $('#dJoin').showModal()};
+function valueMatchT(t,i,re){let n=0,hit=0;for(const r of t.rows){const v=String(r[i]??'').trim();if(!v)continue;n++;if(re.test(v))hit++;if(n>=2000)break}return n?hit/n:0}
+$('#jOk').onclick=()=>{const ki=pendingJoin.headers.indexOf($('#jKey').value), ri=pendingJoin.headers.indexOf($('#jRes').value);const m={};
+  pendingJoin.rows.forEach(r=>{const k=String(r[ki]??'').trim(),v=String(r[ri]??'').trim();if(k&&v)m[k]=m[k]?(m[k].split(', ').includes(v)?m[k]:m[k]+', '+v):v});
+  if(data.kind!=='file'){alert('Open the Gantt export first, then add the workstation list.');return}
+  data.join=m; pendingJoin=null; $('#dJoin').close(); render()};
 
 /* ---------- start ---------- */
 buildSample(); render();
