@@ -1081,7 +1081,7 @@ function computeSite(){
   const stageOf=j=>{if(/^(LN|LP|NC)/.test(j.act))return'rework';if(bpRe&&bpRe.test(j.desc))return'bp';if(holdRe&&holdRe.test(j.desc))return'holder';if(postRe&&postRe.test(j.desc))return'post';if(/^J/i.test(j.node)||(erectRe&&erectRe.test(j.desc)))return'erect';if(j.act[0]!=='6'&&unclRe&&unclRe.test(j.desc))return'unclear';
     if(j.act[0]==='6'||(postRe&&postRe.test(j.desc)))return'post';if(j.act[0]!=='5')return'other';if(j.act[1]!=='S')return'po1';
     const blk=/^\d[A-Z]\d\d/.test(j.act);if(/^H/i.test(j.node))return'blockcons';if(j.sfx==='PREP'||j.sfx==='ASSY')return blk?'blockcons':'unitfab';if(j.sfx==='EREC')return blk?'blockcons':'unitcons';return'po1'};
-  const blockOf=j=>{const m=/^\d[A-Z](\d\d)/.exec(j.act);if(m)return m[1];const u=(j.unit||'').toUpperCase();if(u&&ub[u])return ub[u];const b=/\b(?:BL|BLK ?|BLOCK ?)(\d{2})\b/i.exec(j.desc);return b?b[1]:''};
+  const blockOf=j=>{const m=/^[2-5][A-Z](\d\d)/.exec(j.act);if(m)return m[1];const u=(j.unit||'').toUpperCase();if(u&&ub[u])return ub[u];const b=/\b(?:BL|BLK ?|BLOCK ?)(\d{2})\b/i.exec(j.desc);return b?b[1]:''};
   const AB=Object.entries(arrowMap(cfg.actBuildings,false)).sort((a,b)=>b[0].length-a[0].length);
   const actBld=j=>{const x=AB.find(([k])=>j.act.startsWith(k));return x?x[1]:''};
   const supBld=j=>(j.sup&&bm[j.sup.toLowerCase()])||actBld(j)||(j.sup?'Supervisor not placed':j.released?'No supervisor':'Not released');
