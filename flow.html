@@ -423,6 +423,14 @@ let cfg=loadCfg();
 let data={kind:'sample',name:'Sample data (made up)',jobs:[],rows:0};
 let R=null, sel=null, editing=false;
 
+/* ---------- unit labels ---------- */
+// Sample units use the real format (zone letter + number); their blocks are made up.
+const SAMPLE_UNITS=[['UA11','01'],['UA12','01'],['UB21','02'],['UB22','02'],['UC21','03'],['UC22','03'],['UD11','04'],['UD12','04'],['UD21','05']];
+function unitBlock(u){if(!u)return '';u=String(u).toUpperCase();if(data.kind==='sample'){const x=SAMPLE_UNITS.find(([n])=>n===u);return x?x[1]:''}
+  const o=arrowMap(cfg.unitBlocks,false),m=data.u2b||{},base=u.replace(/^(U[A-Z]\d{2})[A-Z]$/,'$1');return o[u]||m[u]||o[base]||m[base]||''}
+const uLab=u=>{if(!u)return '';const b=unitBlock(u);return b?`${u} (BL${b})`:u};
+const uHtml=u=>{if(!u)return '–';const b=unitBlock(u);return `<b>${esc(u)}</b>${b?` <span style="color:var(--muted);font-weight:400">(BL${esc(b)})</span>`:''}`};
+
 /* ---------- sample data ---------- */
 const SB={'CUT-THK':60,'CUT-PLT':120,'MILL':80,'SEAM-MC':100,'SEAM-MAN':220,'PNL-ROBOT':260,'CUT-PRF':90,'MICRO':300,'BH-FAIR':140,'BEND':40,'PRESS':30,'DRESS':150,'KNOCK':70,'UNIT-LINE':2600,'UNIT-FB':300};
 function buildSample(){
@@ -433,7 +441,7 @@ function buildSample(){
   const mid7={'CUT-THK':100,'CUT-PLT':100,'MICRO':60};
   const jobs=[]; let n=4471000;
   for(let i=0;i<9;i++){
-    const unit='U-'+String(i+1).padStart(2,'0');
+    const unit=SAMPLE_UNITS[i][0];
     const drum=addD(first,i*P), entry=addD(drum,-cfg.drum.ulStations*P), need=addD(entry,-cfg.drum.slaDays);
     for(const code in SB){
       const isUL=code.startsWith('UNIT'); let pct;
@@ -559,11 +567,11 @@ function compute(){
     if(s.kind==='work'){
       if(!cap&&st.rem>0) issues.push({sev:'warn',type:'No capacity',text:`${fmtH(st.rem)} h of open work but no capacity set. Add heads and shifts.`});
       if(cap&&rate>1) issues.push({sev:'crit',type:'Can’t keep the drum beat',text:`Needs ≈${fmtH(needWk)} h/wk to supply one unit every ${P} days; has ${fmtH(cap)} h/wk (${rate.toFixed(2)}×).`});
-      if(cap&&worst) issues.push({sev:'crit',type:s.role==='unitline'?'Will miss the drum':'Will starve the unit line',text:`First unit hit: ${firstBreach.unit} (needed ${fmtD(firstBreach.need)}), short ${fmtH(firstBreach.short)} h at current capacity.`+(worst.unit!==firstBreach.unit?` The gap grows to ${fmtH(worst.short)} h (≈${isFinite(worst.late)?Math.ceil(worst.late):'?'} days) by ${worst.unit}.`:` About ${isFinite(worst.late)?Math.ceil(worst.late):'?'} days late.`)});
+      if(cap&&worst) issues.push({sev:'crit',type:s.role==='unitline'?'Will miss the drum':'Will starve the unit line',text:`First unit hit: ${uLab(firstBreach.unit)} (needed ${fmtD(firstBreach.need)}), short ${fmtH(firstBreach.short)} h at current capacity.`+(worst.unit!==firstBreach.unit?` The gap grows to ${fmtH(worst.short)} h (≈${isFinite(worst.late)?Math.ceil(worst.late):'?'} days) by ${uLab(worst.unit)}.`:` About ${isFinite(worst.late)?Math.ceil(worst.late):'?'} days late.`)});
       if(s.role==='unitline'){}
       else if(cap&&q>cfg.queueRed) issues.push({sev:'crit',type:'Queue too long',text:`${fmtW(q)} weeks of released work queued (red above ${cfg.queueRed}).`});
       else if(cap&&q>cfg.queueAmber) issues.push({sev:'warn',type:'Queue building',text:`${fmtW(q)} weeks of released work queued (amber above ${cfg.queueAmber}).`});
-      if(ahead>0.5) issues.push({sev:'warn',type:'Working ahead of pull',text:`${fmtH(ahead)} h already done on ${[...aheadUnits].join(', ')}, which isn’t due for release yet. That's WIP that will sit and flood the floor.`});
+      if(ahead>0.5) issues.push({sev:'warn',type:'Working ahead of pull',text:`${fmtH(ahead)} h already done on ${[...aheadUnits].map(uLab).join(', ')}, which isn’t due for release yet. That's WIP that will sit and flood the floor.`});
       if(st.held>0.5){const hj=st.open.filter(i=>i.j.hold), age=Math.max(0,...hj.map(i=>i.j.holdAge||0));
         issues.push({sev:'warn',type:'Held work',text:`${fmtH(st.held)} h on ${hj.length} held job card${hj.length===1?'':'s'}: ${[...new Set(hj.flatMap(i=>i.j.hold.split(' · ')))].slice(0,8).join(', ')}.`+(age?` Oldest constraint set ${age} days ago.`:'')});}
       const nr=items.filter(it=>it.j.released===false&&it.need&&diffD(it.need,T)<=14);
@@ -586,7 +594,7 @@ function compute(){
       else {u.rel='good';u.relTxt=u.feedRem>0.5?'In work':'Feeder work complete'}
     }else{
       if(T<u.release){u.rel='mute';u.relTxt=`Hold. Don’t cut until ${fmtD(u.release)}.`}
-      else if(prev&&prev.feedBud&&100*prev.feedRem/prev.feedBud>absorb){u.rel='warn';u.relTxt=`Due, but hold: ${prev.unit} still has ${Math.round(100*prev.feedRem/prev.feedBud)}% of feeder work open (limit ${absorb}%).`}
+      else if(prev&&prev.feedBud&&100*prev.feedRem/prev.feedBud>absorb){u.rel='warn';u.relTxt=`Due, but hold: ${uLab(prev.unit)} still has ${Math.round(100*prev.feedRem/prev.feedBud)}% of feeder work open (limit ${absorb}%).`}
       else if(T>u.need){u.rel='crit';u.relTxt='Late: should already be through the feeders. Release now and expedite.'}
       else {u.rel='good';u.relTxt='Release now: inside the rope.'}
     }
@@ -596,7 +604,7 @@ function compute(){
   // breaks by owner
   const breaks=[];
   stations.forEach(x=>x.issues.forEach(i=>breaks.push({...i,owner:i.owner||x.owner,code:x.s.code})));
-  units.forEach(u=>{if(u.rel==='crit'||u.rel==='warn')breaks.push({sev:u.rel,type:'Release',text:`${u.unit}: ${u.relTxt}`,owner:'Planning',code:u.unit})});
+  units.forEach(u=>{if(u.rel==='crit'||u.rel==='warn')breaks.push({sev:u.rel,type:'Release',text:u.relTxt,owner:'Planning',code:uLab(u.unit)})});
 
 
   return {T,P,firstSrc,scopeN,stations,S:Object.fromEntries(stations.map(x=>[x.s.code,x])),units,next,constraint,breaks,noProg,MS,MJ,ruleErrors,
@@ -627,7 +635,7 @@ function renderChain(){
   const ulSev=R.ul.some(x=>x.status==='crit')?'crit':R.ul.some(x=>x.status==='warn')?'warn':'good';
   $('#chain').innerHTML=`
    <div class="link drum"><div class="k">Drum · sets the beat</div><div class="t">${esc(cfg.drum.name)}</div>
-     <div class="v">Takes 1 unit every <b>${P} days</b>.<br>Next due: <b>${u0?esc(u0.unit)+' on '+fmtD(u0.drum):'–'}</b>${u0&&data.kind!=='sample'?`<br><span style="font-size:.78rem;color:var(--muted)">${R.firstSrc==='unitplan'?'Each unit’s date comes from its planned unit-line finish':R.firstSrc==='set'?'Date set in Settings':R.firstSrc==='plan'?'Date from the plan (unit line finish). Change in Settings':'Placeholder date. Set it in Settings'}</span>`:''}</div></div>
+     <div class="v">Takes 1 unit every <b>${P} days</b>.<br>Next due: <b>${u0?esc(uLab(u0.unit))+' on '+fmtD(u0.drum):'–'}</b>${u0&&data.kind!=='sample'?`<br><span style="font-size:.78rem;color:var(--muted)">${R.firstSrc==='unitplan'?'Each unit’s date comes from its planned unit-line finish':R.firstSrc==='set'?'Date set in Settings':R.firstSrc==='plan'?'Date from the plan (unit line finish). Change in Settings':'Placeholder date. Set it in Settings'}</span>`:''}</div></div>
    <div class="arrow"><span>←</span>pulls</div>
    <div class="link"><div class="k">Unit line · works to the beat</div><div class="t">${pill(ulSev)} </div>
      <div class="v">Needs ≈<b>${fmtH(ulNeed)} h/wk</b> to keep pace; has <b>${fmtH(ulCap)} h/wk</b>.<br>${onLine} unit${onLine===1?'':'s'} on the line now.</div></div>
@@ -641,7 +649,7 @@ function renderKpis(){
   const k=(l,v,s)=>`<div class="kpi card" style="padding:10px 12px"><div class="l">${l}</div><div class="n">${v}</div><div class="s">${s}</div></div>`;
   $('#kpis').innerHTML=
     k('Constraint (by the data)',c?esc(c.s.code):'–',c?`${c.rate.toFixed(2)}× of capacity needed to keep the beat`:'Set capacities to find it')+
-    k('Next release',n?esc(n.unit):'–',n?`${pill(n.rel)} ${esc(n.relTxt)}`:'All units already started')+
+    k('Next release',n?uHtml(n.unit):'–',n?`${pill(n.rel)} ${esc(n.relTxt)}`:'All units already started')+
     k('Open work',fmtH(open)+' h',`${fmtH(held)} h of it on hold`)+
     k('Done ahead of pull',fmtH(ahead)+' h','WIP on units not yet due for release')+
     k('Stations breaking flow',R.stations.filter(x=>x.status==='crit').length,`${R.stations.filter(x=>x.status==='warn').length} more at risk`);
@@ -663,7 +671,7 @@ function renderMap(){
      <text class="halllbl" x="${DRUM_BOX.x+8}" y="${DRUM_BOX.y-9}" style="fill:var(--accent)">DRUM</text>
      ${drumName()}
      <text class="nm" x="${DRUM_BOX.x+8}" y="${DRUM_BOX.y+32}">1 unit every</text><text class="met" x="${DRUM_BOX.x+8}" y="${DRUM_BOX.y+47}">${R.P} days</text>
-     <text class="nm" x="${DRUM_BOX.x+8}" y="${DRUM_BOX.y+70}">Next due</text><text class="met" x="${DRUM_BOX.x+8}" y="${DRUM_BOX.y+85}">${u0?esc(u0.unit):'–'}</text><text class="nm" x="${DRUM_BOX.x+8}" y="${DRUM_BOX.y+99}">${u0?fmtD(u0.drum):''}</text>
+     <text class="nm" x="${DRUM_BOX.x+8}" y="${DRUM_BOX.y+70}">Next due</text><text class="met" x="${DRUM_BOX.x+8}" y="${DRUM_BOX.y+85}">${u0?esc(uLab(u0.unit)):'–'}</text><text class="nm" x="${DRUM_BOX.x+8}" y="${DRUM_BOX.y+99}">${u0?fmtD(u0.drum):''}</text>
      <text class="nm" x="${DRUM_BOX.x+8}" y="${DRUM_BOX.y+DRUM_BOX.h-30}">Outside the</text><text class="nm" x="${DRUM_BOX.x+8}" y="${DRUM_BOX.y+DRUM_BOX.h-17}">building</text></g>`;
   const colors={crit:['var(--crit-bg)','var(--crit)'],warn:['var(--warn-bg)','var(--warn)'],good:['var(--good-bg)','var(--good)'],idle:['var(--panel)','var(--line-strong)'],buffer:['var(--panel-2)','var(--line-strong)'],unmapped:['var(--panel-2)','var(--muted)']};
   cfg.stations.forEach(s=>{
@@ -698,7 +706,7 @@ function renderDetail(){
   h+=x.issues.length?`<ul class="msgs">${x.issues.map(i=>`<li>${pill(i.sev,i.type)}<span>${esc(i.text)}</span></li>`).join('')}</ul>`:`<p class="note">Keeping up with the pull from the unit line.</p>`;
   h+=`<h2 style="margin-top:12px;font-size:.9rem">Work needed vs capacity available</h2><div class="chartlegend"><span><i style="border-color:var(--accent)"></i>Work needed by date (cumulative)</span><span><i style="border-color:var(--muted);border-top-style:dashed"></i>Capacity available from today</span></div><div class="chartbox" id="cbox">${chartSvg(x)}<div class="tip" id="tip"></div></div>`;
   const rows=x.items.slice(0,40);
-  h+=`<h2 style="margin-top:12px;font-size:.9rem">Open job cards (${x.items.length})</h2><div class="tablewrap"><table><thead><tr><th>Job card</th><th>Unit</th><th>Needed</th><th class="n">Left h</th><th class="n">%</th><th>Hold / state</th></tr></thead><tbody>${rows.map(i=>`<tr title="${esc(i.j.desc||'')}"><td>${esc(i.j.job)}<br><span style="color:var(--muted);font-size:.75rem">${esc(wrapText(i.j.desc||'',44))}</span></td><td>${esc(i.j.unit||'–')}</td><td style="${i.need&&i.need<R.T?'color:var(--crit);font-weight:700':''}">${fmtD(i.need)}</td><td class="n">${fmtH(i.rem)}</td><td class="n">${Math.round(i.j.pct)}</td><td>${esc([i.j.released===false?'Not released':'',i.j.hold||''].filter(Boolean).join(' · '))}${i.j.holdAge?` (${i.j.holdAge} d)`:''}</td></tr>`).join('')}</tbody></table></div>`;
+  h+=`<h2 style="margin-top:12px;font-size:.9rem">Open job cards (${x.items.length})</h2><div class="tablewrap"><table><thead><tr><th>Job card</th><th>Unit</th><th>Needed</th><th class="n">Left h</th><th class="n">%</th><th>Hold / state</th></tr></thead><tbody>${rows.map(i=>`<tr title="${esc(i.j.desc||'')}"><td>${esc(i.j.job)}<br><span style="color:var(--muted);font-size:.75rem">${esc(wrapText(i.j.desc||'',44))}</span></td><td style="white-space:nowrap">${uHtml(i.j.unit)}</td><td style="${i.need&&i.need<R.T?'color:var(--crit);font-weight:700':''}">${fmtD(i.need)}</td><td class="n">${fmtH(i.rem)}</td><td class="n">${Math.round(i.j.pct)}</td><td>${esc([i.j.released===false?'Not released':'',i.j.hold||''].filter(Boolean).join(' · '))}${i.j.holdAge?` (${i.j.holdAge} d)`:''}</td></tr>`).join('')}</tbody></table></div>`;
   box.innerHTML=h; wireChart(x);
 }
 function chartSvg(x){
@@ -743,7 +751,7 @@ function renderOwners(){
 function renderRelease(){
   const P=R.P;
   $('#relHint').innerHTML=`Rope: a unit's feeder work is needed ${cfg.drum.slaDays} days before it enters the unit line. It can be released (cut) no earlier than <b>${cfg.ropeWeeks} weeks</b> before that, and only once the unit ahead has less than <b>${cfg.absorbPct}%</b> of its feeder work left. Each unit enters the line ${cfg.drum.ulStations} beats (${cfg.drum.ulStations*P} days) before it's due at ${esc(cfg.drum.name)}.`;
-  $('#release').innerHTML=`<thead><tr><th>Unit</th><th>Due at ${esc(cfg.drum.name)}</th><th>Enters unit line</th><th>Feeders needed by</th><th>Release from</th><th class="n">Feeder work done</th><th>Signal</th></tr></thead><tbody>${R.units.map(u=>`<tr><td><b>${esc(u.unit)}</b></td><td>${fmtD(u.drum)}</td><td>${fmtD(u.entry)}${u.entry<=R.T?' <span class="pill mute">on line</span>':''}</td><td>${fmtD(u.need)}</td><td>${fmtD(u.release)}</td><td class="n">${Math.round(u.feedPct)}%</td><td>${pill(u.rel,'')} ${esc(u.relTxt)}</td></tr>`).join('')||'<tr><td colspan="7">No units with open work. Map a unit / node column to use this.</td></tr>'}</tbody>`;
+  $('#release').innerHTML=`<thead><tr><th>Unit</th><th>Due at ${esc(cfg.drum.name)}</th><th>Enters unit line</th><th>Feeders needed by</th><th>Release from</th><th class="n">Feeder work done</th><th>Signal</th></tr></thead><tbody>${R.units.map(u=>`<tr><td style="white-space:nowrap">${uHtml(u.unit)}</td><td>${fmtD(u.drum)}</td><td>${fmtD(u.entry)}${u.entry<=R.T?' <span class="pill mute">on line</span>':''}</td><td>${fmtD(u.need)}</td><td>${fmtD(u.release)}</td><td class="n">${Math.round(u.feedPct)}%</td><td>${pill(u.rel,'')} ${esc(u.relTxt)}</td></tr>`).join('')||'<tr><td colspan="7">No units with open work. Map a unit / node column to use this.</td></tr>'}</tbody>`;
 }
 function renderTable(){
   const rows=R.stations.filter(x=>x.status!=='idle').sort((a,b)=>(sevRank[a.status]-sevRank[b.status])||(b.rate-a.rate));
