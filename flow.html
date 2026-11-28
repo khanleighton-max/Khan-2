@@ -130,6 +130,10 @@
   .fcard .sub{font-size:.8rem;color:var(--muted);margin-bottom:8px}
   .fcard dl{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;margin:0;font-size:.82rem}
   .fcard dt{color:var(--muted)} .fcard dd{margin:0;font-variant-numeric:tabular-nums}
+  .jump{position:sticky;top:var(--hdrH,64px);z-index:4;display:flex;gap:6px;flex-wrap:wrap;background:var(--bg);padding:6px 0}
+  .jump button{font:inherit;font-size:.82rem;font-weight:600;border:1px solid var(--accent);color:var(--accent);background:var(--panel);border-radius:99px;padding:6px 12px;cursor:pointer}
+  .fcard details{margin-top:6px;font-size:.82rem}
+  .fcard summary{cursor:pointer;color:var(--accent);font-weight:600}
   .rank{display:inline-grid;place-items:center;min-width:24px;height:24px;border-radius:6px;background:var(--panel-2);font-weight:700;font-size:.8rem}
   tr.top td{background:var(--accent-bg)}
   .bar{height:8px;border-radius:0 4px 4px 0;background:var(--accent);min-width:2px}
@@ -182,7 +186,8 @@
 <main>
   <div class="card srcbar" id="src"></div>
   <div class="tab" data-tab="prio" hidden>
-    <section class="card">
+    <nav class="jump" aria-label="Jump to"><button data-jump="prioFocus">Yard focus</button><button data-jump="prioBlockCard">Block list</button><button data-jump="prioUnitCard">Unit list</button></nav>
+    <section class="card" id="prioFocus">
       <h2>Yard focus</h2>
       <p class="hint" id="prioHint"></p>
       <h3>Next two blocks into blast &amp; paint</h3>
@@ -190,12 +195,12 @@
       <h3>Next five units into unit consolidation and PO1</h3>
       <div class="focus" id="focusUnits"></div>
     </section>
-    <section class="card">
+    <section class="card" id="prioBlockCard">
       <div class="maphead"><h2>Block priority list</h2><label style="font-size:.8rem;display:flex;gap:6px;align-items:center">Set the order <input id="blkPri" placeholder="e.g. 10, 08, 16, 01" style="width:170px"><button class="btn small" id="blkPriOk">Apply</button></label></div>
       <p class="hint">Blocks in blast &amp; paint order. Each function sees what it owes: <b>Planning</b> = hours not released yet; <b>Constraints</b> = hours with a MANUFACTURE code (supply chain, engineering…); <b>Production</b> = released hours with no constraint, ready to work. Blocks you list under “Set the order” come first in that order; the rest follow by B&amp;P date.</p>
       <div class="tablewrap"><table id="prioBlocks"></table></div>
     </section>
-    <section class="card">
+    <section class="card" id="prioUnitCard">
       <h2>Unit priority list</h2>
       <p class="hint" id="prioUnitHint"></p>
       <div class="tablewrap"><table id="prioUnits"></table></div>
@@ -1274,10 +1279,11 @@ function renderPriority(){
   $('#focusBlocks').innerHTML=SR.nextBlocks.map((o,i)=>{const bl=Object.entries(o.bld).sort((a,b)=>b[1]-a[1]).slice(0,3);const us=Object.values(o.units).filter(u=>PRE.reduce((a,k)=>a+(u.st[k]?u.st[k].h:0),0)>0.5).map(u=>u.unit).sort(natCmp);
     return `<div class="fcard"><h4><span>${i+1}. BL${esc(o.block)}${o.loc?` <span class="pill warn" style="font-size:.7rem">in ${esc(o.loc)}</span>`:''}</span>${pill(o.sev,'')}</h4><div class="sub">${o.pri!=null?`<b style="color:var(--accent)">Priority set by you</b> · `:''}B&amp;P ${fmtD(o.bp)} · ${o.days<0?`<b style="color:var(--crit)">${-o.days} days late</b>`:o.days+' days'} · ${o.bpSrc==='set'?'B&amp;P date set by you':o.bpSrc==='rule'?'last unit +'+cfg.bpLagDays+'d':'readiness job'}</div>
       <dl>${o.po1Days!=null?`<dt>PO1 window</dt><dd>${o.po1Days>=(+cfg.po1WindowDays||0)?pill('good',''):pill('crit','')} <b>${Math.max(0,o.po1Days)} of ${cfg.po1WindowDays} days</b> · structure hands over ${fmtD(o.structFin)}${o.po1Days<(+cfg.po1WindowDays||0)?` · needs to finish by ${fmtD(o.structBy)}`:''}</dd>`:''}<dt>Open pre-B&amp;P</dt><dd><b>${fmtH(o.pre)} h</b>${o.perWk?` · needs ${fmtH(o.perWk)} h/wk`:''}</dd>${PRE.map(k=>stLine(o.st[k],STAGE[k])).join('')}
-      <dt>Planning</dt><dd>${fmtH(o.nr)} h not released</dd><dt>Constraints</dt><dd>${fmtH(o.mfg)} h${o.mfg>0.5?'<br>'+codesHtml(o.codes):''}</dd>${o.chg>0.5?`<dt>Change work</dt><dd>${fmtH(o.chg)} h (CR/BMOD)</dd>`:''}${o.rework&&o.rework.h>0.5?`<dt>Rework</dt><dd>${fmtH(o.rework.h)} h (NC / PES)</dd>`:''}
-      <dt>Held by (supervisor)</dt><dd>${bl.map(([b,h])=>`${esc(b)} ${fmtH(h)} h`).join(' · ')||'–'}</dd><dt>Units open</dt><dd>${us.map(esc).join(', ')||'–'}</dd></dl>${o.flags.length?`<p class="note">${esc(o.flags[0])}</p>`:''}</div>`}).join('')||'<p class="note">No blocks waiting for B&amp;P.</p>';
+      <dt>Planning</dt><dd>${fmtH(o.nr)} h not released</dd><dt>Constraints</dt><dd>${fmtH(o.mfg)} h${o.mfg>0.5?' · '+esc(codesTxt(o.codes)):''}</dd></dl>
+      <details><summary>More detail</summary><dl style="margin-top:6px"><dt>Constraints by code</dt><dd>${o.mfg>0.5?codesHtml(o.codes):'–'}</dd>${o.chg>0.5?`<dt>Change work</dt><dd>${fmtH(o.chg)} h (CR/BMOD)</dd>`:''}${o.rework&&o.rework.h>0.5?`<dt>Rework</dt><dd>${fmtH(o.rework.h)} h (NC / PES)</dd>`:''}
+      <dt>Held by (supervisor)</dt><dd>${bl.map(([b,h])=>`${esc(b)} ${fmtH(h)} h`).join(' · ')||'–'}</dd><dt>Units open</dt><dd>${us.map(esc).join(', ')||'–'}</dd></dl>${o.flags.map(f=>`<p class="note">${esc(f)}</p>`).join('')}</details></div>`}).join('')||'<p class="note">No blocks waiting for B&amp;P.</p>';
   $('#focusUnits').innerHTML=SR.nextUnits.map((u,i)=>`<div class="fcard"><h4><span>${i+1}. ${uHtml(u.unit,u.block)}</span>${u.flags.length?pill('crit',''):pill('good','')}</h4><div class="sub">Block B&amp;P ${fmtD(u.bp)} · out of B20 by ${fmtD(u.outB20)}${u.consStart?` · consolidation planned ${fmtD(u.consStart)}`:''}</div>
-      <dl>${stLine(u.st.unitfab,'B20 fab')}${stLine(u.st.unitcons,'Consolidation')}${stLine(u.st.po1,'PO1 outfit')}<dt>Planning</dt><dd>${fmtH(u.nr)} h not released</dd><dt>Constraints</dt><dd>${fmtH(u.mfg)} h${u.mfg>0.5?'<br>'+codesHtml(u.codes):''}</dd>${u.chg>0.5?`<dt>Change work</dt><dd>${fmtH(u.chg)} h</dd>`:''}</dl>${u.flags.map(f=>`<p class="note">${esc(f)}</p>`).join('')}</div>`).join('')||'<p class="note">No units waiting to start consolidation.</p>';
+      <dl>${stLine(u.st.unitfab,'B20 fab')}${stLine(u.st.unitcons,'Consolidation')}${stLine(u.st.po1,'PO1 outfit')}<dt>Planning</dt><dd>${fmtH(u.nr)} h not released</dd><dt>Constraints</dt><dd>${fmtH(u.mfg)} h${u.mfg>0.5?' · '+esc(codesTxt(u.codes)):''}</dd></dl>${u.flags.length||u.chg>0.5||u.mfg>0.5?`<details><summary>More detail</summary><dl style="margin-top:6px"><dt>Constraints by code</dt><dd>${u.mfg>0.5?codesHtml(u.codes):'–'}</dd>${u.chg>0.5?`<dt>Change work</dt><dd>${fmtH(u.chg)} h</dd>`:''}</dl>${u.flags.map(f=>`<p class="note">${esc(f)}</p>`).join('')}</details>`:''}</div>`).join('')||'<p class="note">No units waiting to start consolidation.</p>';
   const nb=new Set(SR.nextBlocks.map(o=>o.block)), nu=new Set(SR.nextUnits.map(u=>u.unit));
   let r=0;
   $('#prioBlocks').innerHTML=`<thead><tr><th>#</th><th>Block</th><th>B&amp;P date</th><th class="n">Days</th><th>PO1 window</th><th class="n">Open pre-B&amp;P h</th><th class="n">Planning h</th><th>Constraints</th><th class="n">Production h</th><th class="n">Change h</th><th class="n">Rework h</th><th>Status</th></tr></thead><tbody>${SR.prioBlocks.filter(o=>o.pre>0.5||!o.bpDone).map(o=>`<tr class="click${nb.has(o.block)?' top':''}" data-blk="${esc(o.block)}"><td><span class="rank">${o.bpDone?'✓':++r}</span>${o.pri!=null?'<br><span style="font-size:.65rem;color:var(--accent)">set</span>':''}</td><td><b>BL${esc(o.block)}</b>${nb.has(o.block)?' <span class="pill ask">focus</span>':''}${o.loc?` <span class="pill warn">in ${esc(o.loc)}</span>`:''}</td><td>${fmtD(o.bp)}<br><span style="font-size:.72rem;color:var(--muted)">${o.bpSrc==='done'?'through B&amp;P':o.bpSrc==='set'?'set by you':o.bpSrc==='rule'?'last unit +'+cfg.bpLagDays+'d':o.bpSrc==='ready'?'readiness job':''}</span></td><td class="n" style="${o.days<0?'color:var(--crit);font-weight:700':''}">${o.days??'–'}</td><td style="white-space:nowrap">${o.po1Days!=null?`${pill(o.po1Days>=(+cfg.po1WindowDays||0)?'good':'crit','')} ${Math.max(0,o.po1Days)} / ${cfg.po1WindowDays} d`:'–'}</td><td class="n"><b>${fmtH(o.pre)}</b></td><td class="n">${fmtH(o.nr)}</td><td>${fmtH(o.mfg)} h<br><span style="font-size:.72rem;color:var(--muted)">${esc(codesTxt(o.codes))}</span></td><td class="n">${fmtH(prodH(o))}</td><td class="n">${o.chg>0.5?fmtH(o.chg):''}</td><td class="n">${o.rework&&o.rework.h>0.5?fmtH(o.rework.h):''}</td><td>${pill(o.sev,'')} <span style="font-size:.75rem">${o.debt?'carried past B&amp;P':o.moved?'moved to '+esc(o.loc):''}</span></td></tr>`).join('')}</tbody>`;
@@ -1285,6 +1291,8 @@ function renderPriority(){
   $('#prioUnits').innerHTML=`<thead><tr><th>#</th><th>Unit</th><th>Block B&amp;P</th><th>Out of B20 by</th><th class="n">B20 fab</th><th class="n">Unit consolidation</th><th class="n">PO1 outfit</th><th class="n">Planning h</th><th>Constraints</th><th>Flags</th></tr></thead><tbody>${SR.units.map(u=>{const c=(x)=>x&&x.h>0.5?`<td class="n">${fmtH(x.h)} h<br><span style="font-size:.72rem;color:var(--muted)">${x.start?fmtD(x.start)+' → ':''}${fmtD(x.fin)}</span></td>`:'<td class="n" style="color:var(--muted)">–</td>';
     return `<tr class="${nu.has(u.unit)?'top':''}"><td><span class="rank">${u.rank}</span></td><td style="white-space:nowrap">${uHtml(u.unit,u.block)}${nu.has(u.unit)?' <span class="pill ask">focus</span>':''}</td><td>${fmtD(u.bp)}</td><td>${fmtD(u.outB20)}</td>${c(u.st.unitfab)}${c(u.st.unitcons)}${c(u.st.po1)}<td class="n">${fmtH(u.nr)}</td><td>${fmtH(u.mfg)} h<br><span style="font-size:.72rem;color:var(--muted)">${esc(codesTxt(u.codes))}</span></td><td style="font-size:.78rem">${u.flags.map(esc).join('<br>')}</td></tr>`}).join('')}</tbody>`;
 }
+document.querySelectorAll('[data-jump]').forEach(b=>b.onclick=()=>{const el=document.getElementById(b.dataset.jump);const y=el.getBoundingClientRect().top+scrollY-(document.querySelector('header.top').offsetHeight+48);scrollTo({top:y,behavior:'smooth'})});
+const setHdr=()=>document.documentElement.style.setProperty('--hdrH',document.querySelector('header.top').offsetHeight+'px');addEventListener('resize',setHdr);setTimeout(setHdr,0);
 $('#blkPriOk').onclick=()=>{cfg.blockPriority=$('#blkPri').value;saveCfg();render()};
 $('#prioBlocks').addEventListener('click',e=>{const tr=e.target.closest('tr[data-blk]');if(!tr)return;selBlock=tr.dataset.blk;document.querySelector('#tabs button[data-t=blocks]').click();renderBlockDetail();$('#blkDetail').scrollIntoView({behavior:'smooth',block:'start'})});
 let SR=null, selBlock=null;
