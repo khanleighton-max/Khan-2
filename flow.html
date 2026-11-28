@@ -1040,7 +1040,7 @@ $('#jOk').onclick=()=>{const ki=pendingJoin.headers.indexOf($('#jKey').value), r
 
 /* ---------- site model ---------- */
 const DISC={S:'Structure',P:'Pipe',E:'Electrical',M:'Mechanical',O:'Outfit',H:'HVAC'};
-const STAGE={unclear:'To clarify: B21 or B22?',holder:'Placeholders (kits)',erect:'Ship erection (customer, J node)',unitfab:'Unit fab (B20 scope)',unitcons:'Unit consolidation (B21 scope)',blockcons:'Block consolidation (B21 scope)',po1:'Hot-work outfit (PO1)',bp:'B&P readiness',post:'After B&P: B22 (6x, hardstand, PO2)',other:'Other (part manufacture, NC…)'};
+const STAGE={rework:'Rework (NC / PES)',unclear:'To clarify: B21 or B22?',holder:'Placeholders (kits)',erect:'Ship erection (customer, J node)',unitfab:'Unit fab (B20 scope)',unitcons:'Unit consolidation (B21 scope)',blockcons:'Block consolidation (B21 scope)',po1:'Hot-work outfit (PO1)',bp:'B&P readiness',post:'After B&P: B22 (6x, hardstand, PO2)',other:'Other (part manufacture, NC…)'};
 const PRE=['unitfab','unitcons','blockcons','po1'];
 const PROD_ST=['Released','Accepted','Started','Started Suspended','Accepted Suspended'], PLAN_ST=['Planning Ongoing','Planning Ready'];
 const BANDS=[['over','Start overdue'],['w4','0–4 wks'],['w8','4–8 wks'],['w12','8–12 wks'],['later','12+ wks'],['none','No start date']];
@@ -1062,7 +1062,7 @@ function computeSite(){
   const near=addD(T,(+cfg.nearWeeks||8)*7);
   const chgRe=safeRe(cfg.changePattern,'i'), lag=+cfg.bpLagDays||0;
   const holdRe=safeRe(cfg.holderPattern,'i'), erectRe=safeRe(cfg.erectPattern,'i'), unclRe=safeRe(cfg.unclearPattern,'i');
-  const stageOf=j=>{if(bpRe&&bpRe.test(j.desc))return'bp';if(holdRe&&holdRe.test(j.desc))return'holder';if(postRe&&postRe.test(j.desc))return'post';if(/^J/i.test(j.node)||(erectRe&&erectRe.test(j.desc)))return'erect';if(j.act[0]!=='6'&&unclRe&&unclRe.test(j.desc))return'unclear';
+  const stageOf=j=>{if(/^(LN|LP|NC)/.test(j.act))return'rework';if(bpRe&&bpRe.test(j.desc))return'bp';if(holdRe&&holdRe.test(j.desc))return'holder';if(postRe&&postRe.test(j.desc))return'post';if(/^J/i.test(j.node)||(erectRe&&erectRe.test(j.desc)))return'erect';if(j.act[0]!=='6'&&unclRe&&unclRe.test(j.desc))return'unclear';
     if(j.act[0]==='6'||(postRe&&postRe.test(j.desc)))return'post';if(j.act[0]!=='5')return'other';if(j.act[1]!=='S')return'po1';
     const blk=/^\d[A-Z]\d\d/.test(j.act);if(/^H/i.test(j.node))return'blockcons';if(j.sfx==='PREP'||j.sfx==='ASSY')return blk?'blockcons':'unitfab';if(j.sfx==='EREC')return blk?'blockcons':'unitcons';return'po1'};
   const blockOf=j=>{const m=/^\d[A-Z](\d\d)/.exec(j.act);if(m)return m[1];const u=(j.unit||'').toUpperCase();if(u&&ub[u])return ub[u];const b=/\b(?:BL|BLK ?|BLOCK ?)(\d{2})\b/i.exec(j.desc);return b?b[1]:''};
@@ -1072,7 +1072,7 @@ function computeSite(){
   const LOC=locMap(), bldOf=j=>(j._b&&LOC[j._b])||supBld(j);
   const prodSt={}, prodCode={}, plSt={}, plCode={}, plJobs=[], B={}, blocks={};
   const band=j=>{if(!j.pStart)return'none';const d=diffD(j.pStart,T);return d<0?'over':d<=28?'w4':d<=56?'w8':d<=84?'w12':'later'};
-  let wipTot=0,nrNear=0,relTot=0,aheadTot=0;
+  let wipTot=0,nrNear=0,relTot=0,aheadTot=0,reworkH=0,reworkN=0;
   for(const j of data.jobs){
     j._st=stageOf(j); j._b=blockOf(j);
     const getB=k=>blocks[k]||(blocks[k]={block:k,bp:null,bpJob:null,st:{},units:{},bld:{},held:0,nr:0,mfg:0,chg:0,codes:{},joinFin:null});
@@ -1084,6 +1084,7 @@ function computeSite(){
     const rem=remOf(j);
     // blocks (structure + all disciplines that belong to a block)
     if(j._b){const k=j._b, o=getB(k);
+      if(j._st==='rework'){const c=o.rework||(o.rework={h:0,n:0});c.h+=rem;c.n++}
       if(j._st==='unclear'){const c=o.unclear||(o.unclear={h:0,n:0,fin:null});c.h+=rem;c.n++;if(j.pFinish&&(!c.fin||j.pFinish>c.fin))c.fin=j.pFinish}
       if(j._st==='erect'){const c=o.erect||(o.erect={h:0,n:0});c.h+=rem;c.n++}
       if(j._st==='post'){const c=o.post||(o.post={h:0,n:0,fin:null});c.h+=rem;c.n++;if(j.pFinish&&(!c.fin||j.pFinish>c.fin))c.fin=j.pFinish}
@@ -1094,6 +1095,7 @@ function computeSite(){
         if(j.unit){const u=getU(o,j.unit);const cu=u.st[j._st]||(u.st[j._st]={h:0,start:null,fin:null,held:0});cu.h+=rem;if(j.pStart&&(!cu.start||j.pStart<cu.start))cu.start=j.pStart;if(j.pFinish&&(!cu.fin||j.pFinish>cu.fin))cu.fin=j.pFinish;if(j.hold)cu.held+=rem;
           if(isChg)u.chg+=rem; if(!j.released)u.nr+=rem; if(mcode){u.mfg+=rem;u.codes[mcode]=(u.codes[mcode]||0)+1}}}}
     if(disc&&j.act[1]!==disc) continue;
+    if(j._st==='rework'){reworkH+=rem;reworkN++}
     // holds: production side vs not yet released
     const code=j.mfg?(j.mfg.split(/\s+-\s+/)[0].trim()||j.mfg):'';
     if(PROD_ST.includes(j.status)){const t=prodSt[j.status]||(prodSt[j.status]={n:0,nM:0,h:0,hM:0});t.n++;t.h+=rem;
@@ -1146,7 +1148,7 @@ function computeSite(){
   const movedH=bl.reduce((a,o)=>a+(o.moved||0),0), movedN=bl.filter(o=>o.moved).length;
   const nextUnits=units.filter(u=>!u.bpDone&&!u.consStarted).slice(0,5);
   const unitBlk={}; units.forEach(u=>{unitBlk[u.unit.toUpperCase()]=u.block});
-  return {T,near,movedH,movedN,units,unitBlk,blockBp,nextBlocks,nextUnits,prodSt,plSt,prodCode:Object.values(prodCode).sort((a,b)=>b.n-a.n),plCode:Object.values(plCode).sort((a,b)=>b.n-a.n),plJobs:plJobs.sort((a,b)=>(a.j.pStart-b.j.pStart)),B:Object.values(B).sort((a,b)=>(b.wip+b.rel+b.nr)-(a.wip+a.rel+a.nr)),wipTot,relTot,aheadTot,nrNear,constraintG,blocks:bl,
+  return {T,near,movedH,movedN,units,unitBlk,blockBp,nextBlocks,nextUnits,prodSt,plSt,prodCode:Object.values(prodCode).sort((a,b)=>b.n-a.n),plCode:Object.values(plCode).sort((a,b)=>b.n-a.n),plJobs:plJobs.sort((a,b)=>(a.j.pStart-b.j.pStart)),B:Object.values(B).sort((a,b)=>(b.wip+b.rel+b.nr)-(a.wip+a.rel+a.nr)),wipTot,relTot,aheadTot,reworkH,reworkN,nrNear,constraintG,blocks:bl,
     unplacedSup:[...new Set(data.jobs.filter(j=>!j.complete&&j.sup&&!bm[j.sup.toLowerCase()]&&!actBld(j)).map(j=>j.sup))]};
 }
 function codesTxt(c){const e=Object.entries(c||{}).sort((a,b)=>b[1]-a[1]);return e.length?e.slice(0,3).map(([k,n])=>`${k} ${n}`).join(', ')+(e.length>3?'…':''):''}
@@ -1159,13 +1161,13 @@ function renderPriority(){
   $('#focusBlocks').innerHTML=SR.nextBlocks.map((o,i)=>{const bl=Object.entries(o.bld).sort((a,b)=>b[1]-a[1]).slice(0,3);const us=Object.values(o.units).filter(u=>PRE.reduce((a,k)=>a+(u.st[k]?u.st[k].h:0),0)>0.5).map(u=>u.unit).sort(natCmp);
     return `<div class="fcard"><h4><span>${i+1}. BL${esc(o.block)}${o.loc?` <span class="pill warn" style="font-size:.7rem">in ${esc(o.loc)}</span>`:''}</span>${pill(o.sev,'')}</h4><div class="sub">B&amp;P ${fmtD(o.bp)} · ${o.days<0?`<b style="color:var(--crit)">${-o.days} days late</b>`:o.days+' days'} · ${o.bpSrc==='rule'?'last unit +'+cfg.bpLagDays+'d':'readiness job'}</div>
       <dl><dt>Open pre-B&amp;P</dt><dd><b>${fmtH(o.pre)} h</b>${o.perWk?` · needs ${fmtH(o.perWk)} h/wk`:''}</dd>${PRE.map(k=>stLine(o.st[k],STAGE[k])).join('')}
-      <dt>Planning</dt><dd>${fmtH(o.nr)} h not released</dd><dt>Constraints</dt><dd>${fmtH(o.mfg)} h${codesTxt(o.codes)?' · '+esc(codesTxt(o.codes)):''}</dd>${o.chg>0.5?`<dt>Change work</dt><dd>${fmtH(o.chg)} h (CR/BMOD)</dd>`:''}
+      <dt>Planning</dt><dd>${fmtH(o.nr)} h not released</dd><dt>Constraints</dt><dd>${fmtH(o.mfg)} h${codesTxt(o.codes)?' · '+esc(codesTxt(o.codes)):''}</dd>${o.chg>0.5?`<dt>Change work</dt><dd>${fmtH(o.chg)} h (CR/BMOD)</dd>`:''}${o.rework&&o.rework.h>0.5?`<dt>Rework</dt><dd>${fmtH(o.rework.h)} h (NC / PES)</dd>`:''}
       <dt>Held by (supervisor)</dt><dd>${bl.map(([b,h])=>`${esc(b)} ${fmtH(h)} h`).join(' · ')||'–'}</dd><dt>Units open</dt><dd>${us.map(esc).join(', ')||'–'}</dd></dl>${o.flags.length?`<p class="note">${esc(o.flags[0])}</p>`:''}</div>`}).join('')||'<p class="note">No blocks waiting for B&amp;P.</p>';
   $('#focusUnits').innerHTML=SR.nextUnits.map((u,i)=>`<div class="fcard"><h4><span>${i+1}. ${uHtml(u.unit,u.block)}</span>${u.flags.length?pill('crit',''):pill('good','')}</h4><div class="sub">Block B&amp;P ${fmtD(u.bp)} · out of B20 by ${fmtD(u.outB20)}${u.consStart?` · consolidation planned ${fmtD(u.consStart)}`:''}</div>
       <dl>${stLine(u.st.unitfab,'B20 fab')}${stLine(u.st.unitcons,'Consolidation')}${stLine(u.st.po1,'PO1 outfit')}<dt>Planning</dt><dd>${fmtH(u.nr)} h not released</dd><dt>Constraints</dt><dd>${fmtH(u.mfg)} h${codesTxt(u.codes)?' · '+esc(codesTxt(u.codes)):''}</dd>${u.chg>0.5?`<dt>Change work</dt><dd>${fmtH(u.chg)} h</dd>`:''}</dl>${u.flags.map(f=>`<p class="note">${esc(f)}</p>`).join('')}</div>`).join('')||'<p class="note">No units waiting to start consolidation.</p>';
   const nb=new Set(SR.nextBlocks.map(o=>o.block)), nu=new Set(SR.nextUnits.map(u=>u.unit));
   let r=0;
-  $('#prioBlocks').innerHTML=`<thead><tr><th>#</th><th>Block</th><th>B&amp;P date</th><th class="n">Days</th><th class="n">Open pre-B&amp;P h</th><th class="n">Planning h</th><th>Constraints</th><th class="n">Production h</th><th class="n">Change h</th><th>Status</th></tr></thead><tbody>${SR.blocks.filter(o=>o.pre>0.5||!o.bpDone).map(o=>`<tr class="click${nb.has(o.block)?' top':''}" data-blk="${esc(o.block)}"><td><span class="rank">${o.bpDone?'✓':++r}</span></td><td><b>BL${esc(o.block)}</b>${nb.has(o.block)?' <span class="pill ask">focus</span>':''}${o.loc?` <span class="pill warn">in ${esc(o.loc)}</span>`:''}</td><td>${fmtD(o.bp)}<br><span style="font-size:.72rem;color:var(--muted)">${o.bpSrc==='done'?'through B&amp;P':o.bpSrc==='rule'?'last unit +'+cfg.bpLagDays+'d':o.bpSrc==='ready'?'readiness job':''}</span></td><td class="n" style="${o.days<0?'color:var(--crit);font-weight:700':''}">${o.days??'–'}</td><td class="n"><b>${fmtH(o.pre)}</b></td><td class="n">${fmtH(o.nr)}</td><td>${fmtH(o.mfg)} h<br><span style="font-size:.72rem;color:var(--muted)">${esc(codesTxt(o.codes))}</span></td><td class="n">${fmtH(prodH(o))}</td><td class="n">${o.chg>0.5?fmtH(o.chg):''}</td><td>${pill(o.sev,'')} <span style="font-size:.75rem">${o.debt?'carried past B&amp;P':o.moved?'moved to '+esc(o.loc):''}</span></td></tr>`).join('')}</tbody>`;
+  $('#prioBlocks').innerHTML=`<thead><tr><th>#</th><th>Block</th><th>B&amp;P date</th><th class="n">Days</th><th class="n">Open pre-B&amp;P h</th><th class="n">Planning h</th><th>Constraints</th><th class="n">Production h</th><th class="n">Change h</th><th class="n">Rework h</th><th>Status</th></tr></thead><tbody>${SR.blocks.filter(o=>o.pre>0.5||!o.bpDone).map(o=>`<tr class="click${nb.has(o.block)?' top':''}" data-blk="${esc(o.block)}"><td><span class="rank">${o.bpDone?'✓':++r}</span></td><td><b>BL${esc(o.block)}</b>${nb.has(o.block)?' <span class="pill ask">focus</span>':''}${o.loc?` <span class="pill warn">in ${esc(o.loc)}</span>`:''}</td><td>${fmtD(o.bp)}<br><span style="font-size:.72rem;color:var(--muted)">${o.bpSrc==='done'?'through B&amp;P':o.bpSrc==='rule'?'last unit +'+cfg.bpLagDays+'d':o.bpSrc==='ready'?'readiness job':''}</span></td><td class="n" style="${o.days<0?'color:var(--crit);font-weight:700':''}">${o.days??'–'}</td><td class="n"><b>${fmtH(o.pre)}</b></td><td class="n">${fmtH(o.nr)}</td><td>${fmtH(o.mfg)} h<br><span style="font-size:.72rem;color:var(--muted)">${esc(codesTxt(o.codes))}</span></td><td class="n">${fmtH(prodH(o))}</td><td class="n">${o.chg>0.5?fmtH(o.chg):''}</td><td class="n">${o.rework&&o.rework.h>0.5?fmtH(o.rework.h):''}</td><td>${pill(o.sev,'')} <span style="font-size:.75rem">${o.debt?'carried past B&amp;P':o.moved?'moved to '+esc(o.loc):''}</span></td></tr>`).join('')}</tbody>`;
   $('#prioUnitHint').innerHTML=`All units with open pre-B&amp;P work, in priority order: block B&amp;P date, then planned consolidation start. <span class="pill ask">focus</span> marks the next five into consolidation. Units in blocks already through B&amp;P are listed as carried over.`;
   $('#prioUnits').innerHTML=`<thead><tr><th>#</th><th>Unit</th><th>Block B&amp;P</th><th>Out of B20 by</th><th class="n">B20 fab</th><th class="n">Unit consolidation</th><th class="n">PO1 outfit</th><th class="n">Planning h</th><th>Constraints</th><th>Flags</th></tr></thead><tbody>${SR.units.map(u=>{const c=(x)=>x&&x.h>0.5?`<td class="n">${fmtH(x.h)} h<br><span style="font-size:.72rem;color:var(--muted)">${x.start?fmtD(x.start)+' → ':''}${fmtD(x.fin)}</span></td>`:'<td class="n" style="color:var(--muted)">–</td>';
     return `<tr class="${nu.has(u.unit)?'top':''}"><td><span class="rank">${u.rank}</span></td><td style="white-space:nowrap">${uHtml(u.unit,u.block)}${nu.has(u.unit)?' <span class="pill ask">focus</span>':''}</td><td>${fmtD(u.bp)}</td><td>${fmtD(u.outB20)}</td>${c(u.st.unitfab)}${c(u.st.unitcons)}${c(u.st.po1)}<td class="n">${fmtH(u.nr)}</td><td>${fmtH(u.mfg)} h<br><span style="font-size:.72rem;color:var(--muted)">${esc(codesTxt(u.codes))}</span></td><td style="font-size:.78rem">${u.flags.map(esc).join('<br>')}</td></tr>`}).join('')}</tbody>`;
@@ -1184,6 +1186,7 @@ function renderSite(){
   $('#siteKpis').innerHTML=k('WIP across the site',fmtH(SR.wipTot)+' h','Accepted, started or suspended')+k('Enabled, not accepted',fmtH(SR.relTot)+' h','Released, waiting for production to accept')+k('Enabled ahead of plan',fmtH(SR.aheadTot)+' h',`Released or in work, planned to start after ${fmtD(SR.near)}`)+k(`Not released, starting in ${cfg.nearWeeks} wks`,fmtH(SR.nrNear)+' h','Coming into the buildings soon')+
     k('Constrained: with production',pN,fmtH(pH)+' h released, accepted, started or suspended')+k('Constrained: not started, next 12 wks',near12(t=>t.nM),fmtH(near12(t=>t.hM))+' h in Planning Ongoing / Ready')+
     k('Pre-B&P work carried past B&P',fmtH(debt.reduce((a,b)=>a+b.debt,0))+' h',`On ${debt.length} block${debt.length===1?'':'s'}: technical debt passed downstream`)+
+    k('Rework (NC / PES)',fmtH(SR.reworkH)+' h',`${SR.reworkN} open LN / LP / NC job cards`)+
     (SR.movedN?k('Pre-B&P work moved downstream',fmtH(SR.movedH)+' h',`On ${SR.movedN} block${SR.movedN===1?'':'s'} located outside the B20 → B21 → B&P flow`):'')+
     k('Blocks off track for B&P',`${atRisk} of ${SR.blocks.length}`,'From the plan dates and holds')+k('Most weeks of WIP',c?esc(c.g):'–',c?`${esc(c.b)} · ${fmtW(c.wk)} weeks in front`:'Type capacities in the building table');
   // production side
@@ -1221,6 +1224,7 @@ function renderBlockDetail(){
   const bl=Object.entries(o.bld).sort((a,b)=>b[1]-a[1]);
   box.innerHTML=`<h2>BL${esc(o.block)}: blast &amp; paint ${fmtD(o.bp)}${o.days!=null?` (${o.days<0?Math.abs(o.days)+' days ago':o.days+' days away'})`:''}</h2>
    ${o.flags.map(f=>`<p class="note">${esc(f)}</p>`).join('')}
+   ${o.rework&&o.rework.h>0.5?`<p class="note" style="border-left-color:var(--crit)"><b>Rework (NC / PES):</b> ${fmtH(o.rework.h)} h open on ${o.rework.n} job cards linked to this block. Not counted in the planned stages.</p>`:''}
    ${o.unclear&&o.unclear.h>0.5?`<p class="note" style="border-left-color:var(--accent)"><b>To clarify:</b> ${fmtH(o.unclear.h)} h on ${o.unclear.n} job cards (build line, consolidation-to, mission bay doors) may be B21 or B22 work. Not counted as pre-B&amp;P yet. Adjust in Buildings &amp; supervisors → stage patterns.</p>`:''}
    ${o.erect&&o.erect.h>0.5?`<p class="note">Ship erection work done by the customer (J node, scribe cuts): ${fmtH(o.erect.h)} h on ${o.erect.n} job cards. Not counted as pre-B&amp;P work.</p>`:''}
    <p class="hint">Readiness job: ${o.ready?fmtD(o.ready):'none'}${o.bpJob?' ('+esc(o.bpJob.status)+')':''} · last unit coming together: ${o.joinFin?fmtD(o.joinFin):'none planned'}${o.chg>0.5?` · change work (CR/BMOD) open: ${fmtH(o.chg)} h`:''}</p>
