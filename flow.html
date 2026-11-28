@@ -928,7 +928,7 @@ function parseCSV(text){const rows=[];let row=[],f='',q=false;for(let i=0;i<text
 async function readTable(f){
     let rows;
     if(/\.csv$/i.test(f.name)) rows=parseCSV(await f.text());
-    else{ if(!window.XLSX) await loadScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
+    else{ if(!window.XLSX){try{await loadScript('xlsx.full.min.js')}catch(e){await loadScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js')}}
       const wb=XLSX.read(await f.arrayBuffer(),{type:'array',cellDates:true}); const ws=wb.Sheets[wb.SheetNames[0]];
       if(ws['!ref']){const rg=XLSX.utils.decode_range(ws['!ref']);if(rg.e.c>79){rg.e.c=79;ws['!ref']=XLSX.utils.encode_range(rg)}}
       rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:''}); }
@@ -1292,7 +1292,17 @@ $('#bldOk').onclick=()=>{cfg.supBuildings=$('#bldText').value;cfg.unitBlocks=$('
 try{const t=sessionStorage.getItem('flowTab');if(t)document.querySelector(`#tabs button[data-t="${t}"]`)?.click()}catch(e){}
 
 /* ---------- start ---------- */
-buildSample(); render();
+async function loadEmbedded(el){
+  const bytes=Uint8Array.from(atob(el.textContent.trim()),c=>c.charCodeAt(0));
+  const txt=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  const o=JSON.parse(txt,(k,v)=>typeof v==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d/.test(v)?new Date(v):v);
+  const key=LS+'.embed';
+  if(store.get(key)!==o.id){const d=defaultConfig();cfg={...d,...o.cfg,drum:{...d.drum,...(o.cfg.drum||{})}};saveCfg();store.set(key,o.id)}
+  data=o.data; sel=null; render();
+}
+window.addEventListener('DOMContentLoaded',()=>{const embedEl=document.getElementById('embedData');
+if(embedEl){$('#src').innerHTML='<span>Loading the built-in data…</span>';loadEmbedded(embedEl).catch(e=>{alert('Couldn’t open the built-in data ('+e.message+'). Showing the sample instead.');buildSample();render()})}
+else{buildSample(); render();}});
 </script>
 </body>
 </html>
