@@ -310,6 +310,7 @@
     <label>Blast &amp; paint readiness job<input id="pBp"></label>
     <label>Extra post-B&amp;P work<small>Activities starting 6 are always post-B&amp;P. Add a pattern only for exceptions</small><input id="pPost"></label>
     <label>Placeholders (kept out of the stages)<input id="pHold"></label>
+    <label>Ship erection by the customer<small>J-node jobs always count. Add other erection work here, e.g. <code>scribe cut|erect onto ship</code></small><input id="pErect"></label>
   </div>
   <label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:.85rem"><input type="checkbox" id="crewOnly" style="width:auto"> B20 flow view: count only work held by B20 supervisors</label>
   <div class="foot"><button class="btn" data-close>Cancel</button><button class="btn primary" id="bldOk">Save</button></div>
@@ -405,7 +406,7 @@ const DRUM_BOX={x:905,y:55,w:88,h:340};
 function defaultConfig(){
   return {hoursPerHead:28.5,dataDate:'',prefixFilter:'',stripCrew:true,
     drum:{name:'Blast & paint',pulseDays:20,firstDate:'',ulStations:5,slaDays:2,timing:'plan'},
-    queueAmber:2,queueRed:4,ropeWeeks:6,absorbPct:50,sequence:[],mapping:null,projectFilter:'880011',unitPattern:'',nodePattern:'\\b[A-Z]\\d{3}\\b',actPrefix:'',woSuffix:'',trades:'',rules:'',supBuildings:'',unitBlocks:'',groupCap:{},b20CrewOnly:false,siteDisc:'',nearWeeks:8,bpPattern:'readiness for blast',postPattern:'',holderPattern:'place ?holder',
+    queueAmber:2,queueRed:4,ropeWeeks:6,absorbPct:50,sequence:[],mapping:null,projectFilter:'880011',unitPattern:'',nodePattern:'\\b[A-Z]\\d{3}\\b',actPrefix:'',woSuffix:'',trades:'',rules:'',supBuildings:'',unitBlocks:'',groupCap:{},b20CrewOnly:false,siteDisc:'',nearWeeks:8,bpPattern:'readiness for blast',postPattern:'',holderPattern:'place ?holder',erectPattern:'scribe cut',
     stations:JSON.parse(JSON.stringify(SAMPLE_STATIONS))};
 }
 function loadCfg(){
@@ -978,7 +979,7 @@ $('#jOk').onclick=()=>{const ki=pendingJoin.headers.indexOf($('#jKey').value), r
 
 /* ---------- site model ---------- */
 const DISC={S:'Structure',P:'Pipe',E:'Electrical',M:'Mechanical',O:'Outfit',H:'HVAC'};
-const STAGE={holder:'Placeholders (kits)',unitfab:'Unit fab (B20)',unitcons:'Unit consolidation (B21)',blockcons:'Block consolidation (B21)',po1:'Hot-work outfit (PO1)',bp:'B&P readiness',post:'After B&P: cold outfit (6x)',other:'Other (part manufacture, NC…)'};
+const STAGE={holder:'Placeholders (kits)',erect:'Ship erection (customer, J node)',unitfab:'Unit fab (B20)',unitcons:'Unit consolidation (B21)',blockcons:'Block consolidation (B21)',po1:'Hot-work outfit (PO1)',bp:'B&P readiness',post:'After B&P: cold outfit (6x)',other:'Other (part manufacture, NC…)'};
 const PRE=['unitfab','unitcons','blockcons','po1'];
 const PROD_ST=['Released','Accepted','Started','Started Suspended','Accepted Suspended'], PLAN_ST=['Planning Ongoing','Planning Ready'];
 const BANDS=[['over','Start overdue'],['w4','0–4 wks'],['w8','4–8 wks'],['w12','8–12 wks'],['later','12+ wks'],['none','No start date']];
@@ -997,8 +998,8 @@ function computeSite(){
   const T=today(), bm=supMap(), ub={...(data.u2b||{}),...arrowMap(cfg.unitBlocks,false)};
   const bpRe=safeRe(cfg.bpPattern,'i'), postRe=safeRe(cfg.postPattern,'i'), {rules}=parseRules(cfg.rules), disc=cfg.siteDisc;
   const near=addD(T,(+cfg.nearWeeks||8)*7);
-  const holdRe=safeRe(cfg.holderPattern,'i');
-  const stageOf=j=>{if(bpRe&&bpRe.test(j.desc))return'bp';if(holdRe&&holdRe.test(j.desc))return'holder';
+  const holdRe=safeRe(cfg.holderPattern,'i'), erectRe=safeRe(cfg.erectPattern,'i');
+  const stageOf=j=>{if(bpRe&&bpRe.test(j.desc))return'bp';if(holdRe&&holdRe.test(j.desc))return'holder';if(/^J/i.test(j.node)||(erectRe&&erectRe.test(j.desc)))return'erect';
     if(j.act[0]==='6'||(postRe&&postRe.test(j.desc)))return'post';if(j.act[0]!=='5')return'other';if(j.act[1]!=='S')return'po1';
     const blk=/^\d[A-Z]\d\d/.test(j.act);if(/^H/i.test(j.node))return'blockcons';if(j.sfx==='PREP'||j.sfx==='ASSY')return blk?'blockcons':'unitfab';if(j.sfx==='EREC')return blk?'blockcons':'unitcons';return'po1'};
   const blockOf=j=>{const m=/^\d[A-Z](\d\d)/.exec(j.act);if(m)return m[1];const u=(j.unit||'').toUpperCase();if(u&&ub[u])return ub[u];const b=/\b(?:BL|BLK ?|BLOCK ?)(\d{2})\b/i.exec(j.desc);return b?b[1]:''};
@@ -1013,6 +1014,7 @@ function computeSite(){
     const rem=remOf(j);
     // blocks (structure + all disciplines that belong to a block)
     if(j._b){const k=j._b, o=blocks[k]||(blocks[k]={block:k,bp:null,bpJob:null,st:{},units:{},bld:{},held:0});
+      if(j._st==='erect'){const c=o.erect||(o.erect={h:0,n:0});c.h+=rem;c.n++}
       if(j._st==='post'){const c=o.post||(o.post={h:0,n:0,fin:null});c.h+=rem;c.n++;if(j.pFinish&&(!c.fin||j.pFinish>c.fin))c.fin=j.pFinish}
       if(PRE.includes(j._st)){const c=o.st[j._st]||(o.st[j._st]={h:0,n:0,fin:null,held:0,over:0});c.h+=rem;c.n++;if(j.pFinish&&(!c.fin||j.pFinish>c.fin))c.fin=j.pFinish;if(j.hold){c.held+=rem;o.held+=rem}if(j.pFinish&&j.pFinish<T)c.over+=rem;
         const b=bldOf(j);o.bld[b]=(o.bld[b]||0)+rem;
@@ -1087,7 +1089,7 @@ function renderSite(){
       Object.values(bo.g).sort((a,b)=>(b.wip+b.nr)-(a.wip+a.nr)).map(go=>`<tr><td style="padding-left:22px">${go.isSt?`<b style="font-family:var(--mono)">${esc(go.g)}</b>`:esc(go.g)} <span style="color:var(--muted);font-size:.75rem">${go.n} jobs</span></td><td class="n">${fmtH(go.wip)}</td><td class="n">${fmtH(go.nr)}</td><td class="n">${fmtH(go.nrNear)}</td><td>${bar(go.wip,go.nr)}</td><td class="n">${go.isSt?`${go.cap?fmtH(go.cap):'–'}<br><span style="font-size:.7rem;color:var(--muted)">in Stations</span>`:`<input type="number" min="0" data-cap="${esc(bo.b+'|'+go.g)}" value="${cfg.groupCap[bo.b+'|'+go.g]||''}" style="width:80px;text-align:right">`}</td><td>${wkCell(go.wk)}</td></tr>`).join('')).join('')+'</tbody>';
   if(SR.unplacedSup.length) $('#bldTable').insertAdjacentHTML('beforeend',`<tfoot><tr><td colspan="7" class="hint">Supervisors not yet placed in a building: ${SR.unplacedSup.map(esc).join(', ')}.</td></tr></tfoot>`);
   // blocks
-  $('#blkHint').innerHTML=`The intended flow: B20 builds the structural units → B21 finishes unit structure and consolidates units into blocks → hot-work outfitting → <b>blast &amp; paint</b> → B22 cold-work outfit (bolted, no welding). Activities starting <b>5</b> are pre-B&amp;P; activities starting <b>6</b> are post-B&amp;P. Pre-B&amp;P work still open after a block’s B&amp;P date counts as carried over (technical debt). Each block’s blast &amp; paint date is the planned finish of its “Readiness for Blast and Paint” job card. Units are linked to blocks from the job descriptions. A stage is red if its open work is planned to finish after the B&amp;P date, or a sizeable share of it (over 10%, or over 40 h) is already past its planned finish. Amber means held work, or a small amount overdue. “Needed h/wk” = open pre-B&amp;P hours ÷ weeks left.`;
+  $('#blkHint').innerHTML=`The intended flow: B20 builds the structural units → B21 finishes unit structure and consolidates units into blocks → hot-work outfitting → <b>blast &amp; paint</b> → B22 cold-work outfit (bolted, no welding). Activities starting <b>5</b> are pre-B&amp;P; activities starting <b>6</b> are post-B&amp;P. Ship erection by the customer (J nodes, scribe cuts) is left out. Pre-B&amp;P work still open after a block’s B&amp;P date counts as carried over (technical debt). Each block’s blast &amp; paint date is the planned finish of its “Readiness for Blast and Paint” job card. Units are linked to blocks from the job descriptions. A stage is red if its open work is planned to finish after the B&amp;P date, or a sizeable share of it (over 10%, or over 40 h) is already past its planned finish. Amber means held work, or a small amount overdue. “Needed h/wk” = open pre-B&amp;P hours ÷ weeks left.`;
   const cell=(c)=>!c||c.h<0.5?`<td class="cell"><span class="d">${c?'done':'–'}</span></td>`:`<td class="cell ${c.sev}"><div class="h">${fmtH(c.h)} h</div><div class="d">to ${fmtD(c.fin)}${c.held>0.5?` · ${fmtH(c.held)} h held`:''}${c.over>0.5?` · ${fmtH(c.over)} h overdue`:''}</div></td>`;
   $('#blkTable').innerHTML=`<thead><tr><th>Block</th><th>B&amp;P date</th><th class="n">Days</th>${PRE.map(k2=>`<th>${STAGE[k2]}</th>`).join('')}<th>${STAGE.post}</th><th class="n">Needed h/wk</th><th>Status</th></tr></thead><tbody>${SR.blocks.map(o=>`<tr class="click" data-blk="${esc(o.block)}"><td><b>BL${esc(o.block)}</b></td><td>${fmtD(o.bp)}${o.bpDone?' <span class="pill mute">signed off</span>':''}</td><td class="n" style="${o.days!=null&&o.days<0?'color:var(--crit);font-weight:700':''}">${o.days??'–'}</td>${PRE.map(k2=>cell(o.st[k2])).join('')}${o.post&&o.post.h>0.5?`<td class="cell"><div class="h">${fmtH(o.post.h)} h</div><div class="d">to ${fmtD(o.post.fin)}</div></td>`:'<td class="cell"><span class="d">–</span></td>'}<td class="n">${o.perWk?fmtH(o.perWk):o.pre>0.5&&o.days!=null&&o.days<=0?'<span class="pill crit">late</span>':'–'}</td><td>${pill(o.sev,'')}${o.flags.length?` <span style="font-size:.75rem">${esc(o.flags[0])}</span>`:''}</td></tr>`).join('')}</tbody>`;
   renderBlockDetail();
@@ -1102,6 +1104,7 @@ function renderBlockDetail(){
   const bl=Object.entries(o.bld).sort((a,b)=>b[1]-a[1]);
   box.innerHTML=`<h2>BL${esc(o.block)}: blast &amp; paint ${fmtD(o.bp)}${o.days!=null?` (${o.days<0?Math.abs(o.days)+' days ago':o.days+' days away'})`:''}</h2>
    ${o.flags.map(f=>`<p class="note">${esc(f)}</p>`).join('')}
+   ${o.erect&&o.erect.h>0.5?`<p class="note">Ship erection work done by the customer (J node, scribe cuts): ${fmtH(o.erect.h)} h on ${o.erect.n} job cards. Not counted as pre-B&amp;P work.</p>`:''}
    <h3>Who holds the open pre-B&amp;P work</h3><div class="legend">${bl.map(([b,h])=>`<span class="pill ${b==='B20'?'good':'mute'}">${esc(b)}: ${fmtH(h)} h</span>`).join('')||'–'}</div>
    <h3>Units in this block</h3>${units.length?`<div class="tablewrap"><table><thead><tr><th>Unit</th><th class="n">Unit fab (B20 scope)</th><th class="n">Unit consolidation</th><th class="n">PO1 outfit</th><th>Hand-off B20 → consolidation</th></tr></thead><tbody>${rows}</tbody></table></div>`:'<p class="note">No units linked to this block. Add them in Buildings &amp; supervisors → Unit → block corrections.</p>'}`;
 }
@@ -1110,8 +1113,8 @@ $('#siteDisc').onchange=e=>{cfg.siteDisc=e.target.value;saveCfg();renderSite()};
 $('#nearWeeks').onchange=e=>{cfg.nearWeeks=+e.target.value;saveCfg();renderSite()};
 $('#bldTable').addEventListener('change',e=>{const i=e.target.closest('[data-cap]');if(!i)return;const v=parseFloat(i.value);if(v>0)cfg.groupCap[i.dataset.cap]=v;else delete cfg.groupCap[i.dataset.cap];saveCfg();renderSite()});
 $('#blkTable').addEventListener('click',e=>{const tr=e.target.closest('tr[data-blk]');if(!tr)return;selBlock=tr.dataset.blk;renderBlockDetail();$('#blkDetail').scrollIntoView({behavior:'smooth',block:'start'})});
-$('#bBld').onclick=()=>{$('#bldText').value=cfg.supBuildings||'';$('#ubText').value=cfg.unitBlocks||'';$('#crewOnly').checked=!!cfg.b20CrewOnly;$('#pBp').value=cfg.bpPattern||'';$('#pPost').value=cfg.postPattern||'';$('#pHold').value=cfg.holderPattern||'';$('#dBld').showModal()};
-$('#bldOk').onclick=()=>{cfg.supBuildings=$('#bldText').value;cfg.unitBlocks=$('#ubText').value;cfg.b20CrewOnly=$('#crewOnly').checked;for(const [id,k] of [['#pBp','bpPattern'],['#pPost','postPattern'],['#pHold','holderPattern']]){const v=$(id).value;try{new RegExp(v)}catch(e){alert('That pattern isn’t valid: '+v);return}cfg[k]=v}saveCfg();$('#dBld').close();render()};
+$('#bBld').onclick=()=>{$('#bldText').value=cfg.supBuildings||'';$('#ubText').value=cfg.unitBlocks||'';$('#crewOnly').checked=!!cfg.b20CrewOnly;$('#pBp').value=cfg.bpPattern||'';$('#pPost').value=cfg.postPattern||'';$('#pHold').value=cfg.holderPattern||'';$('#pErect').value=cfg.erectPattern||'';$('#dBld').showModal()};
+$('#bldOk').onclick=()=>{cfg.supBuildings=$('#bldText').value;cfg.unitBlocks=$('#ubText').value;cfg.b20CrewOnly=$('#crewOnly').checked;for(const [id,k] of [['#pBp','bpPattern'],['#pPost','postPattern'],['#pHold','holderPattern'],['#pErect','erectPattern']]){const v=$(id).value;try{new RegExp(v)}catch(e){alert('That pattern isn’t valid: '+v);return}cfg[k]=v}saveCfg();$('#dBld').close();render()};
 try{const t=sessionStorage.getItem('flowTab');if(t)document.querySelector(`#tabs button[data-t="${t}"]`)?.click()}catch(e){}
 
 /* ---------- start ---------- */
