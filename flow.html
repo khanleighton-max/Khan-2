@@ -940,9 +940,55 @@ const FIELDS=[
 let pending=null;
 function loadScript(src){return new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>no(new Error('Could not load the spreadsheet reader. Check your internet connection, or save the export as CSV.'));document.head.appendChild(s)})}
 function parseCSV(text){const rows=[];let row=[],f='',q=false;for(let i=0;i<text.length;i++){const c=text[i];if(q){if(c==='"'){if(text[i+1]==='"'){f+='"';i++}else q=false}else f+=c}else if(c==='"')q=true;else if(c===','){row.push(f);f=''}else if(c==='\n'||c==='\r'){if(c==='\r'&&text[i+1]==='\n')i++;row.push(f);rows.push(row);row=[];f=''}else f+=c}if(f!==''||row.length){row.push(f);rows.push(row)}return rows}
+/* Lightweight streaming .xlsx reader: keeps only the first columns and the text values they use, so big exports fit in a phone's memory. */
+function zipEntries(buf){
+  const dv=new DataView(buf.buffer,buf.byteOffset,buf.byteLength);let e=-1;
+  for(let i=buf.length-22;i>=Math.max(0,buf.length-70000);i--){if(dv.getUint32(i,true)===0x06054b50){e=i;break}}
+  if(e<0)throw new Error('Not a valid .xlsx file');
+  const n=dv.getUint16(e+10,true);let p=dv.getUint32(e+16,true);const out={},td=new TextDecoder();
+  for(let k=0;k<n;k++){if(dv.getUint32(p,true)!==0x02014b50)break;const method=dv.getUint16(p+10,true),comp=dv.getUint32(p+20,true),nl=dv.getUint16(p+28,true),xl=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true),lo=dv.getUint32(p+42,true);
+    const name=td.decode(buf.subarray(p+46,p+46+nl));const lnl=dv.getUint16(lo+26,true),lxl=dv.getUint16(lo+28,true);out[name]={method,start:lo+30+lnl+lxl,comp};p+=46+nl+xl+cl}
+  return out;
+}
+async function streamEntry(buf,e,onText){
+  let st=new Blob([buf.subarray(e.start,e.start+e.comp)]).stream();
+  if(e.method===8)st=st.pipeThrough(new DecompressionStream('deflate-raw'));else if(e.method!==0)throw new Error('Unsupported compression');
+  const rd=st.pipeThrough(new TextDecoderStream()).getReader();
+  for(;;){const {done,value}=await rd.read();if(done)break;if(onText(value)===false){rd.cancel();break}}
+}
+const xmlText=s=>s.replace(/&(lt|gt|amp|quot|apos|#\d+|#x[0-9a-f]+);/gi,(m,c)=>c==='lt'?'<':c==='gt'?'>':c==='amp'?'&':c==='quot'?'"':c==='apos'?"'":String.fromCodePoint(c[1].toLowerCase()==='x'?parseInt(c.slice(2),16):parseInt(c.slice(1),10)));
+const xlEsc=s=>s.replace(/_x([0-9A-Fa-f]{4})_/g,(m,h)=>String.fromCharCode(parseInt(h,16)));
+const colNum=l=>{let n=0;for(const ch of l)n=n*26+ch.charCodeAt(0)-64;return n-1};
+async function readXlsxLite(f,maxCol=60,progress){
+  const buf=new Uint8Array(await f.arrayBuffer()), Z=zipEntries(buf);
+  const sheetKey=Object.keys(Z).filter(k=>/^xl\/worksheets\/sheet\d+\.xml$/i.test(k)).sort((a,b)=>natCmp(a,b))[0];
+  if(!sheetKey)throw new Error('No worksheet found in the file');
+  const rows=[],need=new Set();let carry='',count=0;
+  const cellRe=/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g, rowRe=/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g;
+  const doRows=txt=>{rowRe.lastIndex=0;let m;while((m=rowRe.exec(txt))){const rn=+(/\br="(\d+)"/.exec(m[1])||[])[1]||rows.length+1;const row=[];
+      if(m[2]){cellRe.lastIndex=0;let c;while((c=cellRe.exec(m[2]))){const a=c[1],ref=/\br="([A-Z]+)\d*"/.exec(a);if(!ref)continue;const ci=colNum(ref[1]);if(ci>=maxCol)continue;
+        const t=(/\bt="(\w+)"/.exec(a)||[])[1]||'',inner=c[2]||'';let v='';
+        if(t==='s'){const x=/<v>(\d+)<\/v>/.exec(inner);if(x){v={s:+x[1]};need.add(+x[1])}}
+        else if(t==='inlineStr'){v=xlEsc(xmlText([...inner.matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map(x=>x[1]).join('')))}
+        else{const x=/<v>([\s\S]*?)<\/v>/.exec(inner);if(x){v=xmlText(x[1]);if(!t&&/^-?\d+(\.\d+)?(E-?\d+)?$/i.test(v))v=+v}}
+        row[ci]=v}}
+      rows[rn-1]=row;count++}};
+  await streamEntry(buf,Z[sheetKey],chunk=>{carry+=chunk;const i=carry.lastIndexOf('</row>');if(i>=0){doRows(carry.slice(0,i+6));carry=carry.slice(i+6);if(progress)progress(count)}});
+  doRows(carry);carry='';
+  const sst=new Map();
+  if(need.size&&Z['xl/sharedStrings.xml']){let maxNeed=0;for(const x of need)if(x>maxNeed)maxNeed=x;let idx=0;const siRe=/<si\b[^>]*?(?:\/>|>([\s\S]*?)<\/si>)/g;
+    const doSi=txt=>{siRe.lastIndex=0;let m;while((m=siRe.exec(txt))){if(need.has(idx))sst.set(idx,xlEsc(xmlText([...(m[1]||'').matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map(x=>x[1]).join(''))));idx++}};
+    await streamEntry(buf,Z['xl/sharedStrings.xml'],chunk=>{carry+=chunk;const i=carry.lastIndexOf('</si>');if(i>=0){doSi(carry.slice(0,i+5));carry=carry.slice(i+5)}return idx<=maxNeed});
+    doSi(carry);carry=''}
+  const out=[];for(let r=0;r<rows.length;r++){const row=rows[r]||[];const o=new Array(row.length);for(let c=0;c<row.length;c++){const v=row[c];o[c]=v&&typeof v==='object'?(sst.get(v.s)??''):(v??'')}out.push(o)}
+  return out;
+}
 async function readTable(f){
     let rows;
     if(/\.csv$/i.test(f.name)) rows=parseCSV(await f.text());
+    else if(/\.xls[xm]$/i.test(f.name)&&typeof DecompressionStream!=='undefined'&&typeof TextDecoderStream!=='undefined'){
+      rows=await readXlsxLite(f,80,n=>{$('#src').innerHTML='<span>Reading '+esc(f.name)+'… '+n.toLocaleString()+' rows</span>'});
+    }
     else{ if(!window.XLSX){try{await loadScript('xlsx.full.min.js')}catch(e){await loadScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js')}}
       const wb=XLSX.read(await f.arrayBuffer(),{type:'array',cellDates:true}); const ws=wb.Sheets[wb.SheetNames[0]];
       if(ws['!ref']){const rg=XLSX.utils.decode_range(ws['!ref']);if(rg.e.c>79){rg.e.c=79;ws['!ref']=XLSX.utils.encode_range(rg)}}
@@ -1019,7 +1065,7 @@ $('#mapOk').onclick=()=>{
       job:S(r,'job'),desc,resource:S(r,'resource'),wcodes:wd.match(/\b\d{2}[A-Z]{1,2}_[A-Z]{3,}(?:\/\d+)?/g)||[],unit,node,sup:S(r,'sup'),
       budget:num(get(r,'budget')),pct:num(get(r,'pct')),status,released:status?!/planning/i.test(status):true,hold:holds.join(' · '),holdAge:mfg&&set?Math.max(0,diffD(T0,set)):0,
       rem:idx.etc>=0&&etcRaw!==''?Math.max(0,num(etcRaw)):null,pStart:toDate(get(r,'pStart')),pFinish:toDate(get(r,'pFinish')),actual:num(get(r,'actual'))}});
-  const maxPct=Math.max(0,...jobs.map(j=>j.pct)); if(maxPct>0&&maxPct<=1.0001) jobs.forEach(j=>j.pct*=100);
+  const maxPct=jobs.reduce((a,j)=>j.pct>a?j.pct:a,0); if(maxPct>0&&maxPct<=1.0001) jobs.forEach(j=>j.pct*=100);
   jobs.forEach(j=>{j.pct=Math.max(0,Math.min(100,j.pct));j.complete=j.pct>=99.95||/complet|closed|finish|cmpl|done/i.test(j.status)});
   if(!jobs.length){$('#mapErr').textContent=`No rows left for project ${projF||'(any)'} (${pending.rows.length} read). Check the project number.`;return}
   cfg.mapping=map; cfg.projectFilter=projF; cfg.prefixFilter=$('#mPrefix').value; cfg.unitPattern=upat; cfg.nodePattern=npat; cfg.actPrefix=$('#mAct').value; cfg.woSuffix=$('#mWo').value; cfg.trades=$('#mTrades').value;
