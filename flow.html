@@ -111,6 +111,18 @@
   .owner li .what{min-width:0}
   .owner li .st{font-family:var(--mono);font-weight:700;font-size:.78rem}
 
+  .tabs{width:100%;display:flex;gap:4px;overflow-x:auto;margin:2px -2px -10px;padding:0 2px}
+  .tabs button{font:inherit;font-size:.86rem;font-weight:600;background:none;border:none;border-bottom:3px solid transparent;color:var(--muted);padding:8px 12px;cursor:pointer;white-space:nowrap}
+  .tabs button.on{color:var(--accent);border-bottom-color:var(--accent)}
+  .tab{display:grid;gap:16px;min-width:0}
+  .tab[hidden]{display:none}
+  .bar{height:8px;border-radius:0 4px 4px 0;background:var(--accent);min-width:2px}
+  .bar.nr{background:var(--line-strong)}
+  tr.bld td{background:var(--panel-2);font-weight:700}
+  td.cell{min-width:120px} td.cell .h{font-weight:700;font-variant-numeric:tabular-nums}
+  td.cell .d{font-size:.75rem;color:var(--muted)}
+  td.crit{background:var(--crit-bg)} td.warn{background:var(--warn-bg)} td.good{background:var(--good-bg)}
+  h3{font-size:.9rem;margin:16px 0 6px}
   .note{font-size:.8rem;color:var(--muted);border-left:3px solid var(--line-strong);padding:4px 10px;margin:8px 0}
 
   dialog{border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);padding:0;max-width:min(980px,calc(100vw - 24px));width:100%;box-shadow:var(--shadow)}
@@ -145,10 +157,12 @@
     <button class="btn" id="bSettings">Settings</button>
     <button class="btn" id="bTheme" title="Switch light / dark">Theme</button>
   </div>
+  <nav class="tabs" id="tabs"><button data-t="flow" class="on">B20 flow</button><button data-t="site">Site dashboard</button><button data-t="blocks">Blocks → blast &amp; paint</button></nav>
 </header>
 
 <main>
   <div class="card srcbar" id="src"></div>
+  <div class="tab" data-tab="flow">
 
   <section class="card">
     <h2>The pull chain</h2>
@@ -203,6 +217,47 @@
     <h2>How far to trust this</h2>
     <div id="trust"></div>
   </section>
+  </div>
+
+  <div class="tab" data-tab="site" hidden>
+    <section class="card srcbar">
+      <label>Discipline <select id="siteDisc" style="width:auto"><option value="">All</option><option value="S">Structure</option><option value="P">Pipe</option><option value="E">Electrical</option><option value="M">Mechanical</option><option value="O">Outfit</option><option value="H">HVAC</option></select></label>
+      <label>Near term <select id="nearWeeks" style="width:auto"><option>4</option><option>8</option><option>12</option><option>26</option></select> weeks</label>
+      <button class="btn small" id="bBld">Buildings &amp; supervisors</button>
+    </section>
+    <section class="kpis" id="siteKpis"></section>
+    <section class="card">
+      <h2>Manufacture constraints on active work</h2>
+      <p class="hint">Open job cards in Planning Ready, Released, Started or Accepted (including Suspended) that have a MANUFACTURE code set.</p>
+      <div class="kpis" id="mfgTiles"></div>
+      <h3>By constraint code</h3>
+      <div class="tablewrap"><table id="mfgMatrix"></table></div>
+    </section>
+    <section class="card">
+      <h2>Coming up: Planning Ongoing work that already has a constraint</h2>
+      <p class="hint" id="poHint"></p>
+      <div class="kpis" id="poTiles"></div>
+      <h3>By constraint code</h3>
+      <div class="tablewrap"><table id="poCodes"></table></div>
+      <h3>Job cards starting soonest</h3>
+      <div class="tablewrap"><table id="poJobs"></table></div>
+    </section>
+    <section class="card">
+      <h2>Open hours by building and workstation</h2>
+      <p class="hint">Building comes from the job card’s supervisor (set in Buildings &amp; supervisors). B20 work is split by workstation using the mapping rules; other buildings by type of work. <b>WIP</b> = released, open hours. Weeks of WIP = WIP ÷ weekly capacity. Type a capacity for any row.</p>
+      <div class="tablewrap"><table id="bldTable"></table></div>
+    </section>
+  </div>
+
+  <div class="tab" data-tab="blocks" hidden>
+    <section class="card">
+      <h2>Blocks to blast &amp; paint</h2>
+      <p class="hint" id="blkHint"></p>
+      <div class="legend"><span class="pill crit">✕ Finishes after B&amp;P, or overdue</span><span class="pill warn">! Has held work</span><span class="pill good">✓ On plan</span><span class="pill mute">– Nothing open</span></div>
+      <div class="tablewrap"><table id="blkTable"></table></div>
+    </section>
+    <section class="card" id="blkDetail"><p class="empty" style="color:var(--muted)">Tap a block to see its units, which buildings hold the work, and where the hand-offs break.</p></section>
+  </div>
 </main>
 
 <!-- Column mapping -->
@@ -212,9 +267,9 @@
   <fieldset><legend>Filters</legend><div class="form">
     <label>Keep only project<small>Blank = all projects</small><input id="mProj" placeholder="880011"></label>
     <label>Keep only workstations starting with<small>Comma separated. Blank = all</small><input id="mPrefix"></label>
-    <label>Keep only activities starting with<small>e.g. 5S for structure. Comma separated. Blank = all</small><input id="mAct"></label>
-    <label>Keep only work orders ending with<small>e.g. PREP, ASSY. Blank = all</small><input id="mWo"></label>
-    <label>Keep only trades<small>e.g. SWB, SWW. Blank = all</small><input id="mTrades"></label>
+    <label>B20 flow view: activities starting with<small>e.g. 5S for structure. The site dashboards use the whole project</small><input id="mAct"></label>
+    <label>B20 flow view: work orders ending with<small>e.g. PREP, ASSY</small><input id="mWo"></label>
+    <label>B20 flow view: trades<small>e.g. SWB, SWW. Blank = all</small><input id="mTrades"></label>
     <label>Unit pattern (optional)<small>Pulls the unit out of the unit column, e.g. <code>V\d+</code>. Blank = whole value</small><input id="mUnitPat"></label>
     <label>Node pattern<small>Finds the node in the description (its first letter is used by the rules)</small><input id="mNodePat"></label>
   </div></fieldset>
@@ -240,6 +295,24 @@
   <div class="form"><label>Job card column<select id="jKey"></select></label><label>Workstation column<select id="jRes"></select></label></div>
   <p class="hint" id="jInfo" style="margin-top:10px"></p>
   <div class="foot"><button class="btn" data-close>Cancel</button><button class="btn primary" id="jOk">Use this list</button></div>
+</div></dialog>
+
+<!-- Buildings -->
+<dialog id="dBld"><div class="dlg">
+  <h2>Buildings &amp; supervisors</h2>
+  <p class="hint">One per line: <code>Supervisor name -> Building</code>. Names must match AVEVA’s spelling (case doesn’t matter). Saved on this device only. Keep it off GitHub.</p>
+  <textarea id="bldText" style="min-height:220px" spellcheck="false"></textarea>
+  <h3>Unit → block corrections</h3>
+  <p class="hint">Units are linked to blocks automatically where a job description names both. Add corrections as <code>UA03 -> 08</code>.</p>
+  <textarea id="ubText" style="min-height:90px" spellcheck="false"></textarea>
+  <h3>Stage patterns (matched against the job description)</h3>
+  <div class="form">
+    <label>Blast &amp; paint readiness job<input id="pBp"></label>
+    <label>Work after B&amp;P (link-up, erection)<input id="pPost"></label>
+    <label>Placeholders (kept out of the stages)<input id="pHold"></label>
+  </div>
+  <label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:.85rem"><input type="checkbox" id="crewOnly" style="width:auto"> B20 flow view: count only work held by B20 supervisors</label>
+  <div class="foot"><button class="btn" data-close>Cancel</button><button class="btn primary" id="bldOk">Save</button></div>
 </div></dialog>
 
 <!-- Settings -->
@@ -298,7 +371,7 @@ const addD=(d,n)=>{const x=d0(d);x.setDate(x.getDate()+Math.round(n));return x};
 const diffD=(a,b)=>Math.round((d0(a)-d0(b))/DAY);
 const iso=d=>{const x=d0(d);return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0')};
 const fromIso=s=>{const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(s||'');return m?new Date(+m[1],m[2]-1,+m[3]):null};
-const fmtD=d=>d?d0(d).toLocaleDateString('en-AU',{day:'numeric',month:'short'}):'–';
+const fmtD=d=>{if(!d)return '–';const x=d0(d);return x.toLocaleDateString('en-AU',{day:'numeric',month:'short'})+(x.getFullYear()!==new Date().getFullYear()?' ’'+String(x.getFullYear()).slice(2):'')};
 const fmtH=h=>Math.round(h).toLocaleString('en-AU');
 const fmtW=w=>isFinite(w)?w.toFixed(1):'∞';
 const natCmp=(a,b)=>String(a).localeCompare(String(b),undefined,{numeric:true});
@@ -332,7 +405,7 @@ const DRUM_BOX={x:905,y:55,w:88,h:340};
 function defaultConfig(){
   return {hoursPerHead:28.5,dataDate:'',prefixFilter:'',stripCrew:true,
     drum:{name:'Blast & paint',pulseDays:20,firstDate:'',ulStations:5,slaDays:2,timing:'plan'},
-    queueAmber:2,queueRed:4,ropeWeeks:6,absorbPct:50,sequence:[],mapping:null,projectFilter:'880011',unitPattern:'',nodePattern:'\\b[A-Z]\\d{3}\\b',actPrefix:'',woSuffix:'',trades:'',rules:'',
+    queueAmber:2,queueRed:4,ropeWeeks:6,absorbPct:50,sequence:[],mapping:null,projectFilter:'880011',unitPattern:'',nodePattern:'\\b[A-Z]\\d{3}\\b',actPrefix:'',woSuffix:'',trades:'',rules:'',supBuildings:'',unitBlocks:'',groupCap:{},b20CrewOnly:false,siteDisc:'',nearWeeks:8,bpPattern:'readiness for blast',postPattern:'post paint|erect onto ship|link ?up|hardstand|build line|scribe cut|\\bweld to\\b|consolidat(e|ion) to\\b|mission bay door|\\bPO2\\b',holderPattern:'place ?holder',
     stations:JSON.parse(JSON.stringify(SAMPLE_STATIONS))};
 }
 function loadCfg(){
@@ -390,6 +463,7 @@ function ensureStation(code){
 }
 const capOf=s=>s.kind==='buffer'||s.kind==='unmapped'?0:(+s.cap>0?+s.cap:(+s.heads||0)*(+s.shifts||0)*(+cfg.hoursPerHead||0));
 
+const listOf=v=>String(v||'').split(',').map(x=>x.trim().toUpperCase()).filter(Boolean);
 let _rc={t:null,v:null};
 function parseRules(text){
   if(_rc.t===text) return _rc.v; const rules=[],errors=[];
@@ -408,6 +482,12 @@ function resolve(j,rules){
 }
 const remOf=j=>j.complete?0:(j.rem!=null?j.rem:Math.max(0,j.budget*(1-j.pct/100)));
 function phraseOf(j){let t=String(j.desc||'');try{if(cfg.unitPattern)t=t.replace(new RegExp(cfg.unitPattern,'gi'),'');if(cfg.nodePattern)t=t.replace(new RegExp(cfg.nodePattern,'gi'),'')}catch(e){}return t.replace(/\s+/g,' ').trim()||'(no description)'}
+function b20Scope(){
+  if(data.kind==='sample') return ()=>true;
+  const acts=listOf(cfg.actPrefix), wos=listOf(cfg.woSuffix), trs=listOf(cfg.trades), crew=cfg.b20CrewOnly&&cfg.supBuildings;
+  const bm=crew?supMap():null;
+  return j=>(!acts.length||acts.some(a=>j.act.startsWith(a)))&&(!wos.length||wos.some(w=>j.wo.endsWith(w)))&&(!trs.length||trs.includes(j.trade))&&(!crew||(bm[(j.sup||'').toLowerCase()]||'')==='B20');
+}
 function compute(){
   const T=today(), P=Math.max(1,+cfg.drum.pulseDays||20), rope=(+cfg.ropeWeeks||0)*7;
   const S={}; let added=false;
@@ -415,7 +495,9 @@ function compute(){
   cfg.stations.forEach(s=>getS(s.code));
   const U={}, {rules,errors:ruleErrors}=parseRules(cfg.rules);
   const MS={join:0,column:0,workdesc:0,rule:0,unmapped:0,excluded:0}, MJ={...MS}, unm={};
+  const sc=b20Scope(); let scopeN=0, noProg=[];
   for(const j of data.jobs){
+    if(!sc(j)) continue; scopeN++; if(j.actual>0&&j.pct===0&&!j.complete) noProg.push(j);
     const r=resolve(j,rules), rem=remOf(j);
     MS[r.src]+=rem; if(!j.complete)MJ[r.src]++;
     if(r.src==='unmapped'&&!j.complete){const ph=phraseOf(j),k=(j.node?j.node[0].toUpperCase():'')+'|'+ph;const o=unm[k]||(unm[k]={phrase:ph,node:j.node?j.node[0].toUpperCase():'',n:0,h:0});o.n++;o.h+=rem}
@@ -512,8 +594,8 @@ function compute(){
   stations.forEach(x=>x.issues.forEach(i=>breaks.push({...i,owner:i.owner||x.owner,code:x.s.code})));
   units.forEach(u=>{if(u.rel==='crit'||u.rel==='warn')breaks.push({sev:u.rel,type:'Release',text:`${u.unit}: ${u.relTxt}`,owner:'Planning',code:u.unit})});
 
-  const noProg=data.jobs.filter(j=>j.actual>0&&j.pct===0&&!j.complete);
-  return {T,P,firstSrc,stations,S:Object.fromEntries(stations.map(x=>[x.s.code,x])),units,next,constraint,breaks,noProg,MS,MJ,ruleErrors,
+
+  return {T,P,firstSrc,scopeN,stations,S:Object.fromEntries(stations.map(x=>[x.s.code,x])),units,next,constraint,breaks,noProg,MS,MJ,ruleErrors,
     unmapped:Object.values(unm).sort((a,b)=>b.h-a.h),
     ul:stations.filter(x=>x.s.role==='unitline'&&x.s.kind==='work'),feed:stations.filter(x=>x.s.role!=='unitline'&&x.s.kind==='work'&&(x.budget>0||x.cap>0))};
 }
@@ -526,11 +608,11 @@ const sevRank={crit:0,warn:1,good:2,unmapped:3,idle:4,buffer:5};
 
 function render(){
   R=compute();
-  renderSrc();renderChain();renderKpis();renderMap();renderDetail();renderOwners();renderMapping();renderRelease();renderTable();renderTrust();
+  renderSrc();renderChain();renderKpis();renderMap();renderDetail();renderOwners();renderMapping();renderRelease();renderTable();renderTrust();renderSite();
 }
 function renderSrc(){
   const st=data.stats;
-  $('#src').innerHTML=`<span>Data: <b>${esc(data.name)}</b> · ${st?`${fmtH(st.read)} rows read → ${fmtH(st.kept)} kept (${esc(st.filt||'no filters')}) → ${fmtH(st.open)} open job cards${st.noHrs?` · ${fmtH(st.noHrs)} open with no hours`:''}${st.noUnit?` · ${fmtH(st.noUnit)} open with no unit found`:''}`:fmtH(data.rows)+' rows'}</span><span>As at <b>${fmtD(R.T)}</b></span><span>${data.kind==='sample'?pill('warn','Made-up sample. Open an export to use real data'):pill('good','Read on this device only. Nothing uploaded')}</span>`;
+  $('#src').innerHTML=`<span>Data: <b>${esc(data.name)}</b> · ${st?`${fmtH(st.read)} rows read → ${fmtH(st.kept)} in project ${esc(st.projF||'(all)')} → <b>${fmtH(R.scopeN)}</b> in the B20 flow scope (${esc([cfg.actPrefix&&'ACT '+cfg.actPrefix,cfg.woSuffix&&'WO '+cfg.woSuffix,cfg.trades&&'trades '+cfg.trades].filter(Boolean).join(', ')||'everything')}${cfg.b20CrewOnly?', B20 crews only':''})`:fmtH(data.rows)+' rows'}</span><span>As at <b>${fmtD(R.T)}</b></span><span>${data.kind==='sample'?pill('warn','Made-up sample. Open an export to use real data'):pill('good','Read on this device only. Nothing uploaded')}</span>`;
 }
 function renderChain(){
   const T=R.T, P=R.P, u0=R.units[0];
@@ -668,7 +750,7 @@ function renderTrust(){
   const top=Object.entries(by).sort((a,b)=>b[1]-a[1]).slice(0,8);
   $('#trust').innerHTML=`
    <p style="margin:0 0 8px">${pill(R.noProg.length?'warn':'good',R.noProg.length+' job cards with hours booked but 0% progress')}${top.length?` <span class="hint">Most at: ${top.map(([c,n])=>`<b>${esc(c)}</b> (${n})`).join(', ')}</span>`:''}</p>
-   ${data.kind==='file'&&data.stats?`<p class="note">${fmtH(data.stats.noHrs)} open job cards have no planned hours or ETC, so they add no load even though there’s work to do.${R.MS.unmapped>0.5?` ${fmtH(R.MS.unmapped)} open hours aren’t mapped to a station yet (see Workstation mapping).`:''} Remaining hours use ETC where it’s filled in, otherwise budget × (1 − % complete).</p>`:''}
+   ${data.kind==='file'&&data.stats?`<p class="note">${fmtH(R.stations.reduce((a,x)=>a+x.noHrs,0))} open job cards in scope have no planned hours or ETC, so they add no load even though there’s work to do.${R.MS.unmapped>0.5?` ${fmtH(R.MS.unmapped)} open hours aren’t mapped to a station yet (see Workstation mapping).`:''} Remaining hours use ETC where it’s filled in, otherwise budget × (1 − % complete).</p>`:''}
    <p class="note">Progress is updated weekly by supervisors, so remaining hours can be out by up to a week. Job cards with hours booked but no progress make the load look bigger than it is.</p>
    <p class="note">B20 budgets don’t include the complexity uplift, so complex units understate the real work. Treat “days late” as a floor, not a forecast.</p>
    <p class="note">Capacity here is planned (heads × shifts × ${cfg.hoursPerHead} h). Version 2 will compare it with demonstrated output from weekly snapshots. Keep saving one export every week, same filter, same day.</p>`;
@@ -761,6 +843,8 @@ const FIELDS=[
  {k:'hold',label:'Release hold-up code',exact:['RELEASE_HOLD_UP','HOLD_UP'],g:/hold/i},
  {k:'mfg',label:'Manufacture constraint code',exact:['MANUFACTURE']},
  {k:'mfgSet',label:'Manufacture constraint set date',exact:['MANUFACTURE_SET_DATE']},
+ {k:'mfgFc',label:'Manufacture issue forecast date',exact:['MANUFACTURE_ISSUE_FORECAST']},
+ {k:'aStart',label:'Actual start',exact:['ACTUAL_START']},
  {k:'pStart',label:'Planned start',exact:['START_DATE','PLANNED_START'],g:/plan.*start/i},
  {k:'pFinish',label:'Planned finish',exact:['FINISH_DATE','PLANNED_FINISH'],g:/plan.*fin/i},
  {k:'actual',label:'Actual hours',exact:['ACTUAL_HOURS','ACTUAL_HRS','ACTUAL HOURS'],g:/actual.?h/i},
@@ -821,7 +905,6 @@ function toDate(v){
   m=/^(\d{4})-(\d{2})-(\d{2})/.exec(s); if(m)return new Date(+m[1],+m[2]-1,+m[3]);
   const d=new Date(s); return isNaN(d)?null:d0(d);
 }
-const listOf=v=>String(v||'').split(',').map(x=>x.trim().toUpperCase()).filter(Boolean);
 $('#mapOk').onclick=()=>{
   const map={}; $('#mapForm').querySelectorAll('select').forEach(s=>map[s.dataset.k]=s.value);
   const miss=FIELDS.filter(F=>F.req&&!map[F.k]); if(miss.length){$('#mapErr').textContent='Please choose: '+miss.map(F=>F.label).join(', ');return}
@@ -829,16 +912,13 @@ $('#mapOk').onclick=()=>{
   const acts=listOf($('#mAct').value), wos=listOf($('#mWo').value), trs=listOf($('#mTrades').value);
   let re=null,nre=null;
   try{if(upat)re=new RegExp(upat,'i');if(npat)nre=new RegExp(npat,'i')}catch(e){$('#mapErr').textContent='A pattern isn’t valid: '+e.message;return}
-  const need=[[projF,'project','Project'],[acts.length,'act','Activity (ACT)'],[wos.length,'wo','Work order (WO)'],[trs.length,'trade','Trade']].find(([on,k])=>on&&!map[k]);
+  const need=[[projF,'project','Project'],[acts.length||wos.length,'act','Activity (ACT)'],[wos.length,'wo','Work order (WO)'],[trs.length,'trade','Trade']].find(([on,k])=>on&&!map[k]);
   if(need){$('#mapErr').textContent=`To use that filter, choose the ${need[2]} column (or clear the filter).`;return}
   const idx={}; Object.entries(map).forEach(([k,h])=>idx[k]=h?pending.headers.indexOf(h):-1);
   const S=(r,k)=>idx[k]>=0?String(r[idx[k]]??'').trim():'';
   const get=(r,k)=>idx[k]>=0?r[idx[k]]:'';
   const kept=pending.rows.filter(r=>{
     if(projF){const v=S(r,'project');if(!(v===projF||v.startsWith(projF)))return false}
-    if(acts.length){const v=S(r,'act').toUpperCase();if(!acts.some(a=>v.startsWith(a)))return false}
-    if(wos.length){const v=S(r,'wo').toUpperCase();if(!wos.some(a=>v.endsWith(a)))return false}
-    if(trs.length){const v=S(r,'trade').toUpperCase();if(!trs.includes(v))return false}
     return true});
   let asAt=null; if(idx.timeNow>=0) for(const r of kept){asAt=toDate(get(r,'timeNow'));if(asAt)break}
   const T0=asAt||d0(new Date());
@@ -848,16 +928,18 @@ $('#mapOk').onclick=()=>{
     const susp=/suspend/i.test(status), set=toDate(get(r,'mfgSet'));
     const holds=[/^(0|no|none|-|n\/a)?$/i.test(hold)?'':hold, mfg, susp?'Suspended':''].filter(Boolean);
     const etcRaw=S(r,'etc');
-    return {job:S(r,'job'),desc,resource:S(r,'resource'),wcodes:wd.match(/\b\d{2}[A-Z]{1,2}_[A-Z]{3,}(?:\/\d+)?/g)||[],unit,node,sup:S(r,'sup'),
+    const act=S(r,'act').toUpperCase(), wo=S(r,'wo').toUpperCase();
+    return {act,wo,sfx:wo.startsWith(act)?wo.slice(act.length):wo,trade:S(r,'trade').toUpperCase(),mfg,mfgSet:set,mfgFc:toDate(get(r,'mfgFc')),relHold:/^(0|no|none|-|n\/a)?$/i.test(hold)?'':hold,aStart:toDate(get(r,'aStart')),
+      job:S(r,'job'),desc,resource:S(r,'resource'),wcodes:wd.match(/\b\d{2}[A-Z]{1,2}_[A-Z]{3,}(?:\/\d+)?/g)||[],unit,node,sup:S(r,'sup'),
       budget:num(get(r,'budget')),pct:num(get(r,'pct')),status,released:status?!/planning/i.test(status):true,hold:holds.join(' · '),holdAge:mfg&&set?Math.max(0,diffD(T0,set)):0,
       rem:idx.etc>=0&&etcRaw!==''?Math.max(0,num(etcRaw)):null,pStart:toDate(get(r,'pStart')),pFinish:toDate(get(r,'pFinish')),actual:num(get(r,'actual'))}});
   const maxPct=Math.max(0,...jobs.map(j=>j.pct)); if(maxPct>0&&maxPct<=1.0001) jobs.forEach(j=>j.pct*=100);
   jobs.forEach(j=>{j.pct=Math.max(0,Math.min(100,j.pct));j.complete=j.pct>=99.95||/complet|closed|finish|cmpl|done/i.test(j.status)});
-  if(!jobs.length){$('#mapErr').textContent=`No rows left after the filters (${pending.rows.length} read). Check the project number and filters.`;return}
+  if(!jobs.length){$('#mapErr').textContent=`No rows left for project ${projF||'(any)'} (${pending.rows.length} read). Check the project number.`;return}
   cfg.mapping=map; cfg.projectFilter=projF; cfg.prefixFilter=$('#mPrefix').value; cfg.unitPattern=upat; cfg.nodePattern=npat; cfg.actPrefix=$('#mAct').value; cfg.woSuffix=$('#mWo').value; cfg.trades=$('#mTrades').value;
-  const open=jobs.filter(j=>!j.complete);
   data={kind:'file',name:pending.name,jobs,rows:pending.rows.length,asAt,join:data.kind==='file'?data.join:null,
-    stats:{read:pending.rows.length,kept:jobs.length,open:open.length,noHrs:open.filter(j=>!(j.budget>0)&&!(j.rem>0)).length,noUnit:open.filter(j=>!j.unit).length,filt:[projF&&'project '+projF,acts.length&&'ACT '+acts.join('/'),wos.length&&'WO '+wos.join('/'),trs.length&&'trades '+trs.join('/')].filter(Boolean).join(', ')}};
+    stats:{read:pending.rows.length,kept:jobs.length,projF}};
+  buildUnitBlocks();
   pending=null; saveCfg(); $('#dMap').close(); sel=null; render();
 };
 
@@ -893,6 +975,133 @@ $('#jOk').onclick=()=>{const ki=pendingJoin.headers.indexOf($('#jKey').value), r
   pendingJoin.rows.forEach(r=>{const k=String(r[ki]??'').trim(),v=String(r[ri]??'').trim();if(k&&v)m[k]=m[k]?(m[k].split(', ').includes(v)?m[k]:m[k]+', '+v):v});
   if(data.kind!=='file'){alert('Open the Gantt export first, then add the workstation list.');return}
   data.join=m; pendingJoin=null; $('#dJoin').close(); render()};
+
+/* ---------- site model ---------- */
+const DISC={S:'Structure',P:'Pipe',E:'Electrical',M:'Mechanical',O:'Outfit',H:'HVAC'};
+const STAGE={holder:'Placeholders (kits)',unitfab:'Unit fab (B20 scope)',unitcons:'Unit consolidation',po1:'PO1 outfit',blockcons:'Block consolidation',bp:'B&P readiness',post:'After B&P (link-up, erection)',other:'Other disciplines'};
+const PRE=['unitfab','unitcons','po1','blockcons'];
+const ACTIVE=/^(planning ready|released|started|accepted)/i;
+function arrowMap(text,lower){const m={};String(text||'').split('\n').forEach(l=>{if(/^\s*#/.test(l))return;const x=/^\s*(.+?)\s*->\s*(.+?)\s*(#.*)?$/.exec(l);if(x)m[lower?x[1].toLowerCase():x[1].toUpperCase()]=x[2].trim()});return m}
+const supMap=()=>arrowMap(cfg.supBuildings,true);
+function safeRe(p,f){try{return p?new RegExp(p,f):null}catch(e){return null}}
+function buildUnitBlocks(){
+  const ure=safeRe(cfg.unitPattern,'gi'), co={};
+  if(!ure){data.u2b={};return}
+  for(const j of data.jobs){const t=j.desc;if(!t)continue;const bs=[...t.matchAll(/\b(?:BL|BLK ?|BLOCK ?)(\d{2})\b/gi)].map(m=>m[1]);if(!bs.length)continue;
+    const us=[...t.matchAll(ure)].map(m=>(m[1]||m[0]).toUpperCase());for(const u of new Set(us))for(const b of new Set(bs)){const c=co[u]||(co[u]={});c[b]=(c[b]||0)+1}}
+  data.u2b=Object.fromEntries(Object.entries(co).map(([u,c])=>[u,Object.entries(c).sort((a,b)=>b[1]-a[1])[0][0]]));
+}
+function computeSite(){
+  if(data.kind!=='file') return null;
+  const T=today(), bm=supMap(), ub={...(data.u2b||{}),...arrowMap(cfg.unitBlocks,false)};
+  const bpRe=safeRe(cfg.bpPattern,'i'), postRe=safeRe(cfg.postPattern,'i'), {rules}=parseRules(cfg.rules), disc=cfg.siteDisc;
+  const near=addD(T,(+cfg.nearWeeks||8)*7);
+  const holdRe=safeRe(cfg.holderPattern,'i');
+  const stageOf=j=>{if(bpRe&&bpRe.test(j.desc))return'bp';if(holdRe&&holdRe.test(j.desc))return'holder';if((postRe&&postRe.test(j.desc))||/^J/i.test(j.node))return'post';if(j.act[1]!=='S')return'other';
+    const blk=/^\d[A-Z]\d\d/.test(j.act);if(/^H/i.test(j.node))return'blockcons';if(j.sfx==='PREP'||j.sfx==='ASSY')return blk?'blockcons':'unitfab';if(j.sfx==='EREC')return blk?'blockcons':'unitcons';return'po1'};
+  const blockOf=j=>{const m=/^\d[A-Z](\d\d)/.exec(j.act);if(m)return m[1];const u=(j.unit||'').toUpperCase();if(u&&ub[u])return ub[u];const b=/\b(?:BL|BLK ?|BLOCK ?)(\d{2})\b/i.exec(j.desc);return b?b[1]:''};
+  const bldOf=j=>j.sup?(bm[j.sup.toLowerCase()]||'Supervisor not placed'):(j.released?'No supervisor':'Not released');
+  const mfgA={}, mfgP={}, stA={}, poJobs=[], B={}, blocks={};
+  let wipTot=0,nrNear=0;
+  for(const j of data.jobs){
+    j._st=stageOf(j); j._b=blockOf(j);
+    if(j._st==='bp'&&j._b){const o=blocks[j._b]||(blocks[j._b]={block:j._b,bp:null,bpJob:null,st:{},units:{},bld:{},held:0});if(!o.bpJob||(j.pFinish&&o.bpJob.pFinish&&j.pFinish>o.bpJob.pFinish))o.bpJob=j}
+    if(j.complete) continue;
+    const rem=remOf(j);
+    // blocks (structure + all disciplines that belong to a block)
+    if(j._b){const k=j._b, o=blocks[k]||(blocks[k]={block:k,bp:null,bpJob:null,st:{},units:{},bld:{},held:0});
+      if(PRE.includes(j._st)){const c=o.st[j._st]||(o.st[j._st]={h:0,n:0,fin:null,held:0,over:0});c.h+=rem;c.n++;if(j.pFinish&&(!c.fin||j.pFinish>c.fin))c.fin=j.pFinish;if(j.hold){c.held+=rem;o.held+=rem}if(j.pFinish&&j.pFinish<T)c.over+=rem;
+        const b=bldOf(j);o.bld[b]=(o.bld[b]||0)+rem;
+        if(j.unit){const u=o.units[j.unit]||(o.units[j.unit]={unit:j.unit,st:{}});const cu=u.st[j._st]||(u.st[j._st]={h:0,start:null,fin:null,held:0});cu.h+=rem;if(j.pStart&&(!cu.start||j.pStart<cu.start))cu.start=j.pStart;if(j.pFinish&&(!cu.fin||j.pFinish>cu.fin))cu.fin=j.pFinish;if(j.hold)cu.held+=rem}}}
+    if(disc&&j.act[1]!==disc) continue;
+    // manufacture constraints
+    if(j.mfg){const code=j.mfg.split(/\s+-\s+/)[0].trim()||j.mfg;
+      if(ACTIVE.test(j.status)){const r=mfgA[code]||(mfgA[code]={code,n:0,h:0,by:{},age:0,late:0});r.n++;r.h+=rem;r.by[j.status]=(r.by[j.status]||0)+1;r.age=Math.max(r.age,j.mfgSet?diffD(T,j.mfgSet):0);if(j.mfgFc&&j.mfgFc<T)r.late++;const t=stA[j.status]||(stA[j.status]={n:0,h:0});t.n++;t.h+=rem}
+      else if(/planning ongoing/i.test(j.status)&&j.pStart&&j.pStart<=near){const r=mfgP[code]||(mfgP[code]={code,n:0,h:0,age:0,late:0});r.n++;r.h+=rem;r.age=Math.max(r.age,j.mfgSet?diffD(T,j.mfgSet):0);if(j.mfgFc&&j.mfgFc<T)r.late++;poJobs.push({j,code,rem})}}
+    // buildings
+    const b=bldOf(j); let g=STAGE[j._st]||j._st, isSt=false;
+    if(j._st==='other') g=(DISC[j.act[1]]||j.act.slice(0,2))+' work';
+    if(b==='B20'&&j._st!=='other'){const r=resolve(j,rules);if(r.src!=='unmapped'&&r.src!=='excluded'&&r.codes[0]){g=r.codes[0];isSt=true}}
+    const bo=B[b]||(B[b]={b,g:{},wip:0,nr:0});const go=bo.g[g]||(bo.g[g]={g,isSt,wip:0,nr:0,nrNear:0,n:0});
+    go.n++; if(j.released){go.wip+=rem;bo.wip+=rem;wipTot+=rem}else{go.nr+=rem;bo.nr+=rem;if(j.pStart&&j.pStart<=near){go.nrNear+=rem;nrNear+=rem}}
+  }
+  // capacities
+  const groups=[];
+  Object.values(B).forEach(bo=>{bo.cap=0;Object.values(bo.g).forEach(go=>{const st=go.isSt?cfg.stations.find(s=>s.code===go.g):null;go.cap=st?capOf(st):(+cfg.groupCap[bo.b+'|'+go.g]||0);go.wk=go.cap?go.wip/go.cap:null;bo.cap+=go.cap;groups.push({...go,b:bo.b})});bo.wk=bo.cap?bo.wip/bo.cap:null});
+  const constraintG=groups.filter(g=>g.wk!=null).sort((a,b)=>b.wk-a.wk)[0]||null;
+  // blocks
+  const bl=Object.values(blocks).filter(o=>o.bpJob||PRE.some(k=>o.st[k]&&o.st[k].h>0.5)).map(o=>{
+    o.bp=o.bpJob?o.bpJob.pFinish:null; o.bpDone=o.bpJob?o.bpJob.complete:false;
+    const pre=PRE.reduce((a,k)=>a+(o.st[k]?o.st[k].h:0),0); o.pre=pre;
+    o.flags=[]; let worst='good';
+    PRE.forEach(k=>{const c=o.st[k];if(!c||c.h<0.5){if(c)c.sev='mute';return}
+      c.sev=(o.bp&&c.fin&&c.fin>o.bp)||c.over>Math.max(40,0.1*c.h)?'crit':(c.held>0.5||c.over>0.5)?'warn':'good';
+      if(c.sev==='crit')worst='crit';else if(c.sev==='warn'&&worst!=='crit')worst='warn'});
+    if(o.bpDone&&pre>0.5){o.flags.push(`B&P readiness is signed off but ${fmtH(pre)} h of pre-B&P work is still open`);worst='crit'}
+    if(!o.bp) o.flags.push('No B&P readiness job found for this block');
+    o.days=o.bp?diffD(o.bp,T):null; o.perWk=o.bp&&o.days>0?pre/(o.days/7):null; o.sev=worst;
+    return o}).sort((a,b)=>((a.bp||new Date(8.64e15))-(b.bp||new Date(8.64e15)))||natCmp(a.block,b.block));
+  return {T,near,mfgA:Object.values(mfgA).sort((a,b)=>b.n-a.n),mfgP:Object.values(mfgP).sort((a,b)=>b.n-a.n),stA,poJobs:poJobs.sort((a,b)=>(a.j.pStart-b.j.pStart)),B:Object.values(B).sort((a,b)=>(b.wip+b.nr)-(a.wip+a.nr)),wipTot,nrNear,constraintG,blocks:bl,
+    unplacedSup:[...new Set(data.jobs.filter(j=>!j.complete&&j.sup&&!bm[j.sup.toLowerCase()]).map(j=>j.sup))]};
+}
+let SR=null, selBlock=null;
+function renderSite(){
+  SR=computeSite();
+  const msg='<p class="note">Open a Gantt export to use the site dashboards. They need the whole-project data (statuses, manufacture codes, work orders and supervisors), which the sample doesn’t have.</p>';
+  if(!SR){['siteKpis','mfgTiles','poTiles'].forEach(id=>$('#'+id).innerHTML='');['mfgMatrix','poCodes','poJobs','bldTable','blkTable'].forEach(id=>$('#'+id).innerHTML='');$('#bldTable').innerHTML=`<tbody><tr><td>${msg}</td></tr></tbody>`;$('#blkTable').innerHTML=`<tbody><tr><td>${msg}</td></tr></tbody>`;$('#poHint').textContent='';$('#blkHint').textContent='';return}
+  $('#siteDisc').value=cfg.siteDisc||'';$('#nearWeeks').value=String(cfg.nearWeeks||8);
+  const k=(l,v,sub)=>`<div class="kpi card" style="padding:10px 12px"><div class="l">${l}</div><div class="n">${v}</div><div class="s">${sub}</div></div>`;
+  const aN=SR.mfgA.reduce((a,r)=>a+r.n,0), aH=SR.mfgA.reduce((a,r)=>a+r.h,0), pN=SR.mfgP.reduce((a,r)=>a+r.n,0), pH=SR.mfgP.reduce((a,r)=>a+r.h,0);
+  const atRisk=SR.blocks.filter(b=>b.sev==='crit').length, c=SR.constraintG;
+  $('#siteKpis').innerHTML=k('WIP across the site',fmtH(SR.wipTot)+' h','Released, open hours')+k(`Not released, starting in ${cfg.nearWeeks} wks`,fmtH(SR.nrNear)+' h','Coming into the buildings soon')+
+    k('Active work with a constraint',aN,fmtH(aH)+' h with a MANUFACTURE code')+k(`Planning Ongoing with a constraint`,pN,`${fmtH(pH)} h starting in the next ${cfg.nearWeeks} weeks`)+
+    k('Blocks off track for B&P',`${atRisk} of ${SR.blocks.length}`,'From the plan dates and holds')+k('Most weeks of WIP',c?esc(c.g):'–',c?`${esc(c.b)} · ${fmtW(c.wk)} weeks in front`:'Type capacities in the building table');
+  // active mfg
+  const order=['Planning Ready','Released','Accepted','Started','Accepted Suspended','Started Suspended'];
+  const sts=order.filter(x=>SR.stA[x]).concat(Object.keys(SR.stA).filter(x=>!order.includes(x)));
+  $('#mfgTiles').innerHTML=sts.map(x=>k(esc(x),SR.stA[x].n,fmtH(SR.stA[x].h)+' h held')).join('')||'<p class="note">No active job cards have a manufacture constraint.</p>';
+  $('#mfgMatrix').innerHTML=SR.mfgA.length?`<thead><tr><th>Code</th>${sts.map(x=>`<th class="n">${esc(x)}</th>`).join('')}<th class="n">Total jobs</th><th class="n">Open h</th><th class="n">Oldest (days)</th><th class="n">Past forecast clear date</th></tr></thead><tbody>${SR.mfgA.map(r=>`<tr><td><b>${esc(r.code)}</b></td>${sts.map(x=>`<td class="n">${r.by[x]||''}</td>`).join('')}<td class="n"><b>${r.n}</b></td><td class="n">${fmtH(r.h)}</td><td class="n">${r.age||''}</td><td class="n">${r.late?`<span class="pill crit">${r.late}</span>`:''}</td></tr>`).join('')}</tbody>`:'';
+  // planning ongoing
+  $('#poHint').innerHTML=`Open job cards still in <b>Planning Ongoing</b>, with a MANUFACTURE code, planned to start by <b>${fmtD(SR.near)}</b> (the next ${cfg.nearWeeks} weeks). These are next in line and already have issues attached.`;
+  $('#poTiles').innerHTML=k('Job cards',pN,'Planning Ongoing with a constraint')+k('Hours',fmtH(pH)+' h','Open hours on them')+k('Already late to start',SR.poJobs.filter(x=>x.j.pStart<SR.T).length,'Planned start has passed')+k('Past forecast clear date',SR.mfgP.reduce((a,r)=>a+r.late,0),'Issue forecast date has passed');
+  $('#poCodes').innerHTML=SR.mfgP.length?`<thead><tr><th>Code</th><th class="n">Jobs</th><th class="n">Open h</th><th class="n">Oldest (days)</th><th class="n">Past forecast</th></tr></thead><tbody>${SR.mfgP.map(r=>`<tr><td><b>${esc(r.code)}</b></td><td class="n">${r.n}</td><td class="n">${fmtH(r.h)}</td><td class="n">${r.age||''}</td><td class="n">${r.late?`<span class="pill crit">${r.late}</span>`:''}</td></tr>`).join('')}</tbody>`:'<tbody><tr><td>None in this window.</td></tr></tbody>';
+  const bm=supMap();
+  $('#poJobs').innerHTML=SR.poJobs.length?`<thead><tr><th>Start</th><th>Job card</th><th>Block / unit</th><th>Building</th><th>Code</th><th class="n">Open h</th><th class="n">Set (days ago)</th><th>Forecast clear</th></tr></thead><tbody>${SR.poJobs.slice(0,40).map(({j,code,rem})=>`<tr><td style="${j.pStart<SR.T?'color:var(--crit);font-weight:700':''}">${fmtD(j.pStart)}</td><td>${esc(j.job)}<br><span style="color:var(--muted);font-size:.75rem">${esc(wrapText(j.desc,60))}</span></td><td>${j._b?'BL'+esc(j._b):'–'}${j.unit?' · '+esc(j.unit):''}</td><td>${esc(j.sup?(bm[j.sup.toLowerCase()]||'?'):'–')}</td><td><b>${esc(code)}</b></td><td class="n">${fmtH(rem)}</td><td class="n">${j.mfgSet?diffD(SR.T,j.mfgSet):''}</td><td style="${j.mfgFc&&j.mfgFc<SR.T?'color:var(--crit);font-weight:700':''}">${fmtD(j.mfgFc)}</td></tr>`).join('')}</tbody>`:'';
+  // buildings
+  const maxH=Math.max(1,...SR.B.flatMap(b=>Object.values(b.g).map(g=>g.wip+g.nr)));
+  const bar=(w,nr)=>`<div style="display:flex;gap:2px;width:160px"><div class="bar" style="width:${100*w/maxH}%"></div><div class="bar nr" style="width:${100*nr/maxH}%"></div></div>`;
+  const wkCell=(wk)=>wk==null?'<span style="color:var(--muted)">set capacity</span>':`<span class="pill ${wk>cfg.queueRed?'crit':wk>cfg.queueAmber?'warn':'good'}">${fmtW(wk)} wk</span>`;
+  $('#bldTable').innerHTML=`<thead><tr><th>Building / workstation</th><th class="n">WIP h (released)</th><th class="n">Not released h</th><th class="n">…starting in ${cfg.nearWeeks} wks</th><th style="min-width:170px"><span style="display:inline-flex;gap:8px;align-items:center"><span class="bar" style="width:14px;display:inline-block"></span>WIP <span class="bar nr" style="width:14px;display:inline-block"></span>Not released</span></th><th class="n">Capacity h/wk</th><th>Weeks of WIP</th></tr></thead><tbody>`+
+    SR.B.map(bo=>`<tr class="bld"><td>${esc(bo.b)}${bo.b==='Supervisor not placed'?' <span class="pill warn">add these supervisors</span>':''}</td><td class="n">${fmtH(bo.wip)}</td><td class="n">${fmtH(bo.nr)}</td><td class="n">${fmtH(Object.values(bo.g).reduce((a,g)=>a+g.nrNear,0))}</td><td></td><td class="n">${bo.cap?fmtH(bo.cap):'–'}</td><td>${bo.cap?wkCell(bo.wk):''}</td></tr>`+
+      Object.values(bo.g).sort((a,b)=>(b.wip+b.nr)-(a.wip+a.nr)).map(go=>`<tr><td style="padding-left:22px">${go.isSt?`<b style="font-family:var(--mono)">${esc(go.g)}</b>`:esc(go.g)} <span style="color:var(--muted);font-size:.75rem">${go.n} jobs</span></td><td class="n">${fmtH(go.wip)}</td><td class="n">${fmtH(go.nr)}</td><td class="n">${fmtH(go.nrNear)}</td><td>${bar(go.wip,go.nr)}</td><td class="n">${go.isSt?`${go.cap?fmtH(go.cap):'–'}<br><span style="font-size:.7rem;color:var(--muted)">in Stations</span>`:`<input type="number" min="0" data-cap="${esc(bo.b+'|'+go.g)}" value="${cfg.groupCap[bo.b+'|'+go.g]||''}" style="width:80px;text-align:right">`}</td><td>${wkCell(go.wk)}</td></tr>`).join('')).join('')+'</tbody>';
+  if(SR.unplacedSup.length) $('#bldTable').insertAdjacentHTML('beforeend',`<tfoot><tr><td colspan="7" class="hint">Supervisors not yet placed in a building: ${SR.unplacedSup.map(esc).join(', ')}.</td></tr></tfoot>`);
+  // blocks
+  $('#blkHint').innerHTML=`Each block’s blast &amp; paint date is the planned finish of its “Readiness for Blast and Paint” job card. Units are linked to blocks from the job descriptions. A stage is red if its open work is planned to finish after the B&amp;P date, or a sizeable share of it (over 10%, or over 40 h) is already past its planned finish. Amber means held work, or a small amount overdue. “Needed h/wk” = open pre-B&amp;P hours ÷ weeks left.`;
+  const cell=(c)=>!c||c.h<0.5?`<td class="cell"><span class="d">${c?'done':'–'}</span></td>`:`<td class="cell ${c.sev}"><div class="h">${fmtH(c.h)} h</div><div class="d">to ${fmtD(c.fin)}${c.held>0.5?` · ${fmtH(c.held)} h held`:''}${c.over>0.5?` · ${fmtH(c.over)} h overdue`:''}</div></td>`;
+  $('#blkTable').innerHTML=`<thead><tr><th>Block</th><th>B&amp;P date</th><th class="n">Days</th>${PRE.map(k2=>`<th>${STAGE[k2]}</th>`).join('')}<th class="n">Needed h/wk</th><th>Status</th></tr></thead><tbody>${SR.blocks.map(o=>`<tr class="click" data-blk="${esc(o.block)}"><td><b>BL${esc(o.block)}</b></td><td>${fmtD(o.bp)}${o.bpDone?' <span class="pill mute">signed off</span>':''}</td><td class="n" style="${o.days!=null&&o.days<0?'color:var(--crit);font-weight:700':''}">${o.days??'–'}</td>${PRE.map(k2=>cell(o.st[k2])).join('')}<td class="n">${o.perWk?fmtH(o.perWk):o.pre>0.5&&o.days!=null&&o.days<=0?'<span class="pill crit">late</span>':'–'}</td><td>${pill(o.sev,'')}${o.flags.length?` <span style="font-size:.75rem">${esc(o.flags[0])}</span>`:''}</td></tr>`).join('')}</tbody>`;
+  renderBlockDetail();
+}
+function renderBlockDetail(){
+  const box=$('#blkDetail'), o=SR&&SR.blocks.find(b=>b.block===selBlock);
+  if(!o){box.innerHTML='<p style="color:var(--muted)">Tap a block to see its units, which buildings hold the work, and where the hand-offs break.</p>';return}
+  const units=Object.values(o.units).sort((a,b)=>natCmp(a.unit,b.unit));
+  const rows=units.map(u=>{const f=u.st.unitfab,c=u.st.unitcons;const brk=f&&f.h>0.5&&c&&c.start&&f.fin&&f.fin>c.start;
+    const td=(x)=>x&&x.h>0.5?`<td class="n">${fmtH(x.h)} h<br><span style="font-size:.72rem;color:var(--muted)">${fmtD(x.start)} → ${fmtD(x.fin)}${x.held>0.5?' · held '+fmtH(x.held):''}</span></td>`:'<td class="n" style="color:var(--muted)">–</td>';
+    return `<tr><td><b>${esc(u.unit)}</b></td>${td(f)}${td(c)}${td(u.st.po1)}<td>${brk?`<span class="pill crit">✕ B20 fab finishes ${fmtD(f.fin)}, after consolidation is due to start ${fmtD(c.start)}</span>`:f&&f.h>0.5?pill('good','Hand-off OK on plan'):''}</td></tr>`}).join('');
+  const bl=Object.entries(o.bld).sort((a,b)=>b[1]-a[1]);
+  box.innerHTML=`<h2>BL${esc(o.block)}: blast &amp; paint ${fmtD(o.bp)}${o.days!=null?` (${o.days<0?Math.abs(o.days)+' days ago':o.days+' days away'})`:''}</h2>
+   ${o.flags.map(f=>`<p class="note">${esc(f)}</p>`).join('')}
+   <h3>Who holds the open pre-B&amp;P work</h3><div class="legend">${bl.map(([b,h])=>`<span class="pill ${b==='B20'?'good':'mute'}">${esc(b)}: ${fmtH(h)} h</span>`).join('')||'–'}</div>
+   <h3>Units in this block</h3>${units.length?`<div class="tablewrap"><table><thead><tr><th>Unit</th><th class="n">Unit fab (B20 scope)</th><th class="n">Unit consolidation</th><th class="n">PO1 outfit</th><th>Hand-off B20 → consolidation</th></tr></thead><tbody>${rows}</tbody></table></div>`:'<p class="note">No units linked to this block. Add them in Buildings &amp; supervisors → Unit → block corrections.</p>'}`;
+}
+document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x===b));document.querySelectorAll('.tab').forEach(t=>t.hidden=t.dataset.tab!==b.dataset.t);try{sessionStorage.setItem('flowTab',b.dataset.t)}catch(e){}});
+$('#siteDisc').onchange=e=>{cfg.siteDisc=e.target.value;saveCfg();renderSite()};
+$('#nearWeeks').onchange=e=>{cfg.nearWeeks=+e.target.value;saveCfg();renderSite()};
+$('#bldTable').addEventListener('change',e=>{const i=e.target.closest('[data-cap]');if(!i)return;const v=parseFloat(i.value);if(v>0)cfg.groupCap[i.dataset.cap]=v;else delete cfg.groupCap[i.dataset.cap];saveCfg();renderSite()});
+$('#blkTable').addEventListener('click',e=>{const tr=e.target.closest('tr[data-blk]');if(!tr)return;selBlock=tr.dataset.blk;renderBlockDetail();$('#blkDetail').scrollIntoView({behavior:'smooth',block:'start'})});
+$('#bBld').onclick=()=>{$('#bldText').value=cfg.supBuildings||'';$('#ubText').value=cfg.unitBlocks||'';$('#crewOnly').checked=!!cfg.b20CrewOnly;$('#pBp').value=cfg.bpPattern||'';$('#pPost').value=cfg.postPattern||'';$('#pHold').value=cfg.holderPattern||'';$('#dBld').showModal()};
+$('#bldOk').onclick=()=>{cfg.supBuildings=$('#bldText').value;cfg.unitBlocks=$('#ubText').value;cfg.b20CrewOnly=$('#crewOnly').checked;for(const [id,k] of [['#pBp','bpPattern'],['#pPost','postPattern'],['#pHold','holderPattern']]){const v=$(id).value;try{new RegExp(v)}catch(e){alert('That pattern isn’t valid: '+v);return}cfg[k]=v}saveCfg();$('#dBld').close();render()};
+try{const t=sessionStorage.getItem('flowTab');if(t)document.querySelector(`#tabs button[data-t="${t}"]`)?.click()}catch(e){}
 
 /* ---------- start ---------- */
 buildSample(); render();
