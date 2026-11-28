@@ -129,6 +129,7 @@
   tr.top td{background:var(--accent-bg)}
   .bar{height:8px;border-radius:0 4px 4px 0;background:var(--accent);min-width:2px}
   .bar.nr{background:var(--line-strong)}
+  .bar.rel{background:var(--accent);opacity:.45}
   tr.bld td{background:var(--panel-2);font-weight:700}
   td.cell{min-width:120px} td.cell .h{font-weight:700;font-variant-numeric:tabular-nums}
   td.cell .d{font-size:.75rem;color:var(--muted)}
@@ -278,7 +279,7 @@
     </section>
     <section class="card">
       <h2>Open hours by building and workstation</h2>
-      <p class="hint">Building comes from the job card’s supervisor (set in Buildings &amp; supervisors). B20 work is split by workstation using the mapping rules; other buildings by type of work. <b>WIP</b> = released, open hours. Weeks of WIP = WIP ÷ weekly capacity. Type a capacity for any row.</p>
+      <p class="hint">Building comes from the job card’s supervisor (set in Buildings &amp; supervisors). B20 work is split by workstation using the mapping rules; other buildings by type of work. <b>WIP</b> = open hours on job cards production has taken on: Accepted, Started or Suspended. <b>Released, not accepted</b> = enabled but not yet taken on. <b>Ahead of plan</b> = released or in-work hours whose planned start is after the near-term window, i.e. work pulled forward. Finished and Closed work is never counted. Weeks of WIP = WIP ÷ weekly capacity. Type a capacity for any row.</p>
       <div class="tablewrap"><table id="bldTable"></table></div>
     </section>
   </div>
@@ -1071,7 +1072,7 @@ function computeSite(){
   const LOC=locMap(), bldOf=j=>(j._b&&LOC[j._b])||supBld(j);
   const prodSt={}, prodCode={}, plSt={}, plCode={}, plJobs=[], B={}, blocks={};
   const band=j=>{if(!j.pStart)return'none';const d=diffD(j.pStart,T);return d<0?'over':d<=28?'w4':d<=56?'w8':d<=84?'w12':'later'};
-  let wipTot=0,nrNear=0;
+  let wipTot=0,nrNear=0,relTot=0,aheadTot=0;
   for(const j of data.jobs){
     j._st=stageOf(j); j._b=blockOf(j);
     const getB=k=>blocks[k]||(blocks[k]={block:k,bp:null,bpJob:null,st:{},units:{},bld:{},held:0,nr:0,mfg:0,chg:0,codes:{},joinFin:null});
@@ -1104,8 +1105,10 @@ function computeSite(){
     const b=bldOf(j); let g=STAGE[j._st]||j._st, isSt=false;
     if(['po1','post','other'].includes(j._st)&&j.act[1]!=='S') g+=' · '+(DISC[j.act[1]]||j.act.slice(0,2));
     if(b==='B20'&&j._st!=='other'){const r=resolve(j,rules);if(r.src!=='unmapped'&&r.src!=='excluded'&&r.codes[0]){g=r.codes[0];isSt=true}}
-    const bo=B[b]||(B[b]={b,g:{},wip:0,nr:0});const go=bo.g[g]||(bo.g[g]={g,isSt,wip:0,nr:0,nrNear:0,n:0});
-    go.n++; if(j.released){go.wip+=rem;bo.wip+=rem;wipTot+=rem}else{go.nr+=rem;bo.nr+=rem;if(j.pStart&&j.pStart<=near){go.nrNear+=rem;nrNear+=rem}}
+    const bo=B[b]||(B[b]={b,g:{},wip:0,rel:0,nr:0,ahead:0});const go=bo.g[g]||(bo.g[g]={g,isSt,wip:0,rel:0,nr:0,nrNear:0,ahead:0,n:0});
+    go.n++; const isWip=/^(accepted|started)/i.test(j.status);
+    if(isWip){go.wip+=rem;bo.wip+=rem;wipTot+=rem}else if(j.released){go.rel+=rem;bo.rel+=rem;relTot+=rem}else{go.nr+=rem;bo.nr+=rem;if(j.pStart&&j.pStart<=near){go.nrNear+=rem;nrNear+=rem}}
+    if(j.released&&j.pStart&&j.pStart>near){go.ahead+=rem;bo.ahead+=rem;aheadTot+=rem}
   }
   // capacities
   const groups=[];
@@ -1143,7 +1146,7 @@ function computeSite(){
   const movedH=bl.reduce((a,o)=>a+(o.moved||0),0), movedN=bl.filter(o=>o.moved).length;
   const nextUnits=units.filter(u=>!u.bpDone&&!u.consStarted).slice(0,5);
   const unitBlk={}; units.forEach(u=>{unitBlk[u.unit.toUpperCase()]=u.block});
-  return {T,near,movedH,movedN,units,unitBlk,blockBp,nextBlocks,nextUnits,prodSt,plSt,prodCode:Object.values(prodCode).sort((a,b)=>b.n-a.n),plCode:Object.values(plCode).sort((a,b)=>b.n-a.n),plJobs:plJobs.sort((a,b)=>(a.j.pStart-b.j.pStart)),B:Object.values(B).sort((a,b)=>(b.wip+b.nr)-(a.wip+a.nr)),wipTot,nrNear,constraintG,blocks:bl,
+  return {T,near,movedH,movedN,units,unitBlk,blockBp,nextBlocks,nextUnits,prodSt,plSt,prodCode:Object.values(prodCode).sort((a,b)=>b.n-a.n),plCode:Object.values(plCode).sort((a,b)=>b.n-a.n),plJobs:plJobs.sort((a,b)=>(a.j.pStart-b.j.pStart)),B:Object.values(B).sort((a,b)=>(b.wip+b.rel+b.nr)-(a.wip+a.rel+a.nr)),wipTot,relTot,aheadTot,nrNear,constraintG,blocks:bl,
     unplacedSup:[...new Set(data.jobs.filter(j=>!j.complete&&j.sup&&!bm[j.sup.toLowerCase()]&&!actBld(j)).map(j=>j.sup))]};
 }
 function codesTxt(c){const e=Object.entries(c||{}).sort((a,b)=>b[1]-a[1]);return e.length?e.slice(0,3).map(([k,n])=>`${k} ${n}`).join(', ')+(e.length>3?'…':''):''}
@@ -1178,7 +1181,7 @@ function renderSite(){
   const pN=sum(SR.prodSt,t=>t.nM), pH=sum(SR.prodSt,t=>t.hM);
   const near12=(f)=>PLAN_ST.reduce((a,st)=>a+['over','w4','w8','w12'].reduce((b,bd)=>b+((SR.plSt[st]||{})[bd]?f(SR.plSt[st][bd]):0),0),0);
   const debt=SR.blocks.filter(b=>b.debt), atRisk=SR.blocks.filter(b=>b.sev==='crit').length, c=SR.constraintG;
-  $('#siteKpis').innerHTML=k('WIP across the site',fmtH(SR.wipTot)+' h','Released, open hours')+k(`Not released, starting in ${cfg.nearWeeks} wks`,fmtH(SR.nrNear)+' h','Coming into the buildings soon')+
+  $('#siteKpis').innerHTML=k('WIP across the site',fmtH(SR.wipTot)+' h','Accepted, started or suspended')+k('Enabled, not accepted',fmtH(SR.relTot)+' h','Released, waiting for production to accept')+k('Enabled ahead of plan',fmtH(SR.aheadTot)+' h',`Released or in work, planned to start after ${fmtD(SR.near)}`)+k(`Not released, starting in ${cfg.nearWeeks} wks`,fmtH(SR.nrNear)+' h','Coming into the buildings soon')+
     k('Constrained: with production',pN,fmtH(pH)+' h released, accepted, started or suspended')+k('Constrained: not started, next 12 wks',near12(t=>t.nM),fmtH(near12(t=>t.hM))+' h in Planning Ongoing / Ready')+
     k('Pre-B&P work carried past B&P',fmtH(debt.reduce((a,b)=>a+b.debt,0))+' h',`On ${debt.length} block${debt.length===1?'':'s'}: technical debt passed downstream`)+
     (SR.movedN?k('Pre-B&P work moved downstream',fmtH(SR.movedH)+' h',`On ${SR.movedN} block${SR.movedN===1?'':'s'} located outside the B20 → B21 → B&P flow`):'')+
@@ -1195,13 +1198,13 @@ function renderSite(){
   const bm=supMap();
   $('#poJobs').innerHTML=SR.plJobs.length?`<thead><tr><th>Start</th><th>Status</th><th>Job card</th><th>Block / unit</th><th>Building</th><th>Code</th><th class="n">Open h</th><th class="n">Set (days ago)</th><th>Forecast clear</th></tr></thead><tbody>${SR.plJobs.slice(0,60).map(({j,code,rem})=>`<tr><td style="${j.pStart<SR.T?'color:var(--crit);font-weight:700':''}">${fmtD(j.pStart)}</td><td>${esc(j.status)}</td><td>${esc(j.job)}<br><span style="color:var(--muted);font-size:.75rem">${esc(wrapText(j.desc,60))}</span></td><td>${j._b?'BL'+esc(j._b):'–'}${j.unit?' · '+esc(j.unit):''}</td><td>${esc(j.sup?(bm[j.sup.toLowerCase()]||'?'):'–')}</td><td><b>${esc(code)}</b></td><td class="n">${fmtH(rem)}</td><td class="n">${j.mfgSet?diffD(SR.T,j.mfgSet):''}</td><td style="${j.mfgFc&&j.mfgFc<SR.T?'color:var(--crit);font-weight:700':''}">${fmtD(j.mfgFc)}</td></tr>`).join('')}</tbody>`:'';
   // buildings
-  const maxH=Math.max(1,...SR.B.flatMap(b=>Object.values(b.g).map(g=>g.wip+g.nr)));
-  const bar=(w,nr)=>`<div style="display:flex;gap:2px;width:160px"><div class="bar" style="width:${100*w/maxH}%"></div><div class="bar nr" style="width:${100*nr/maxH}%"></div></div>`;
+  const maxH=Math.max(1,...SR.B.flatMap(b=>Object.values(b.g).map(g=>g.wip+g.rel+g.nr)));
+  const bar=(w,r,nr)=>`<div style="display:flex;gap:2px;width:160px"><div class="bar" style="width:${100*w/maxH}%"></div><div class="bar rel" style="width:${100*r/maxH}%"></div><div class="bar nr" style="width:${100*nr/maxH}%"></div></div>`;
   const wkCell=(wk)=>wk==null?'<span style="color:var(--muted)">set capacity</span>':`<span class="pill ${wk>cfg.queueRed?'crit':wk>cfg.queueAmber?'warn':'good'}">${fmtW(wk)} wk</span>`;
-  $('#bldTable').innerHTML=`<thead><tr><th>Building / workstation</th><th class="n">WIP h (released)</th><th class="n">Not released h</th><th class="n">…starting in ${cfg.nearWeeks} wks</th><th style="min-width:170px"><span style="display:inline-flex;gap:8px;align-items:center"><span class="bar" style="width:14px;display:inline-block"></span>WIP <span class="bar nr" style="width:14px;display:inline-block"></span>Not released</span></th><th class="n">Capacity h/wk</th><th>Weeks of WIP</th></tr></thead><tbody>`+
-    SR.B.map(bo=>`<tr class="bld"><td>${esc(bo.b)}${bo.b==='Supervisor not placed'?' <span class="pill warn">add these supervisors</span>':''}</td><td class="n">${fmtH(bo.wip)}</td><td class="n">${fmtH(bo.nr)}</td><td class="n">${fmtH(Object.values(bo.g).reduce((a,g)=>a+g.nrNear,0))}</td><td></td><td class="n">${bo.cap?fmtH(bo.cap):'–'}</td><td>${bo.cap?wkCell(bo.wk):''}</td></tr>`+
-      Object.values(bo.g).sort((a,b)=>(b.wip+b.nr)-(a.wip+a.nr)).map(go=>`<tr><td style="padding-left:22px">${go.isSt?`<b style="font-family:var(--mono)">${esc(go.g)}</b>`:go.g.startsWith(STAGE.unclear)?`<span class="pill ask">? ${esc(go.g)}</span>`:esc(go.g)} <span style="color:var(--muted);font-size:.75rem">${go.n} jobs</span></td><td class="n">${fmtH(go.wip)}</td><td class="n">${fmtH(go.nr)}</td><td class="n">${fmtH(go.nrNear)}</td><td>${bar(go.wip,go.nr)}</td><td class="n">${go.isSt?`${go.cap?fmtH(go.cap):'–'}<br><span style="font-size:.7rem;color:var(--muted)">in Stations</span>`:`<input type="number" min="0" data-cap="${esc(bo.b+'|'+go.g)}" value="${cfg.groupCap[bo.b+'|'+go.g]||''}" style="width:80px;text-align:right">`}</td><td>${wkCell(go.wk)}</td></tr>`).join('')).join('')+'</tbody>';
-  if(SR.unplacedSup.length) $('#bldTable').insertAdjacentHTML('beforeend',`<tfoot><tr><td colspan="7" class="hint">Supervisors not yet placed in a building: ${SR.unplacedSup.map(esc).join(', ')}.</td></tr></tfoot>`);
+  $('#bldTable').innerHTML=`<thead><tr><th>Building / workstation</th><th class="n">WIP h</th><th class="n">Released, not accepted h</th><th class="n">Ahead of plan h</th><th class="n">Not released h</th><th class="n">…starting in ${cfg.nearWeeks} wks</th><th style="min-width:170px"><span style="display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap"><span class="bar" style="width:12px;display:inline-block"></span>WIP <span class="bar rel" style="width:12px;display:inline-block"></span>Released <span class="bar nr" style="width:12px;display:inline-block"></span>Not released</span></th><th class="n">Capacity h/wk</th><th>Weeks of WIP</th></tr></thead><tbody>`+
+    SR.B.map(bo=>`<tr class="bld"><td>${esc(bo.b)}${bo.b==='Supervisor not placed'?' <span class="pill warn">add these supervisors</span>':''}</td><td class="n">${fmtH(bo.wip)}</td><td class="n">${fmtH(bo.rel)}</td><td class="n">${bo.ahead>0.5?fmtH(bo.ahead):''}</td><td class="n">${fmtH(bo.nr)}</td><td class="n">${fmtH(Object.values(bo.g).reduce((a,g)=>a+g.nrNear,0))}</td><td></td><td class="n">${bo.cap?fmtH(bo.cap):'–'}</td><td>${bo.cap?wkCell(bo.wk):''}</td></tr>`+
+      Object.values(bo.g).sort((a,b)=>(b.wip+b.nr)-(a.wip+a.nr)).map(go=>`<tr><td style="padding-left:22px">${go.isSt?`<b style="font-family:var(--mono)">${esc(go.g)}</b>`:go.g.startsWith(STAGE.unclear)?`<span class="pill ask">? ${esc(go.g)}</span>`:esc(go.g)} <span style="color:var(--muted);font-size:.75rem">${go.n} jobs</span></td><td class="n">${fmtH(go.wip)}</td><td class="n">${fmtH(go.rel)}</td><td class="n">${go.ahead>0.5?fmtH(go.ahead):''}</td><td class="n">${fmtH(go.nr)}</td><td class="n">${fmtH(go.nrNear)}</td><td>${bar(go.wip,go.rel,go.nr)}</td><td class="n">${go.isSt?`${go.cap?fmtH(go.cap):'–'}<br><span style="font-size:.7rem;color:var(--muted)">in Stations</span>`:`<input type="number" min="0" data-cap="${esc(bo.b+'|'+go.g)}" value="${cfg.groupCap[bo.b+'|'+go.g]||''}" style="width:80px;text-align:right">`}</td><td>${wkCell(go.wk)}</td></tr>`).join('')).join('')+'</tbody>';
+  if(SR.unplacedSup.length) $('#bldTable').insertAdjacentHTML('beforeend',`<tfoot><tr><td colspan="9" class="hint">Supervisors not yet placed in a building: ${SR.unplacedSup.map(esc).join(', ')}.</td></tr></tfoot>`);
   // blocks
   $('#blkHint').innerHTML=`The intended flow: B20 builds the structural units → B21 finishes unit structure and consolidates units into blocks → hot-work outfitting → <b>blast &amp; paint</b> → B22 (hardstand, PO2 and cold-work outfit: bolted, no welding). Activities starting <b>5</b> are pre-B&amp;P; activities starting <b>6</b> are post-B&amp;P. Ship erection by the customer (J nodes, scribe cuts, erect onto ship, block to block) is left out. Work that may belong to B21 or B22 is shown in <span style="color:var(--accent);font-weight:700">blue</span> under “To clarify” and isn’t counted until you decide. Pre-B&amp;P work still open after a block’s B&amp;P date counts as carried over (technical debt). <b>B&amp;P date</b> = the last unit coming together (H-node joins and unit consolidation) + ${cfg.bpLagDays} days. Blocks already signed off use their readiness date; blocks with no joins planned yet use the readiness job date. Change work (CR, BMOD) is counted separately. Units are linked to blocks from the job descriptions. A stage is red if its open work is planned to finish after the B&amp;P date, or a sizeable share of it (over 10%, or over 40 h) is already past its planned finish. Amber means held work, or a small amount overdue. “Needed h/wk” = open pre-B&amp;P hours ÷ weeks left.`;
   const cell=(c)=>!c||c.h<0.5?`<td class="cell"><span class="d">${c?'done':'–'}</span></td>`:`<td class="cell ${c.sev}"><div class="h">${fmtH(c.h)} h</div><div class="d">to ${fmtD(c.fin)}${c.held>0.5?` · ${fmtH(c.held)} h held`:''}${c.over>0.5?` · ${fmtH(c.over)} h overdue`:''}</div></td>`;
