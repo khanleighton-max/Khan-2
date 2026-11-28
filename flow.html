@@ -283,6 +283,13 @@
       <div class="tablewrap"><table id="bldTable"></table></div>
       <div id="poolNote"></div>
     </section>
+    <section class="card" id="pipeCard">
+      <h2>Pipe made ahead of need</h2>
+      <p class="hint" id="pipeHint"></p>
+      <div class="kpis" id="pipeTiles"></div>
+      <h3>Activities with the most spools made but not installed</h3>
+      <div class="tablewrap"><table id="pipeTable"></table></div>
+    </section>
   </div>
 
   <div class="tab" data-tab="blocks" hidden>
@@ -457,7 +464,7 @@ const DRUM_BOX={x:905,y:55,w:88,h:340};
 function defaultConfig(){
   return {hoursPerHead:28.5,dataDate:'',prefixFilter:'',stripCrew:true,
     drum:{name:'Blast & paint',pulseDays:20,firstDate:'',ulStations:5,slaDays:2,timing:'plan'},
-    queueAmber:2,queueRed:4,ropeWeeks:6,absorbPct:50,sequence:[],mapping:null,projectFilter:'880011',unitPattern:'',nodePattern:'\\b[A-Z]\\d{3}\\b',actPrefix:'',woSuffix:'',trades:'',rules:'',supBuildings:'',unitBlocks:'',groupCap:{},b20CrewOnly:false,siteDisc:'',nearWeeks:8,bpPattern:'readiness for blast',postPattern:'hardstand|\\bPO2\\b',holderPattern:'place ?holder',changePattern:'\\bCR\\b|BMOD|\\bchange\\b|modif',bpLagDays:14,b21LeadDays:42,blockLocations:'',b20ExcludeMoved:true,actBuildings:'',pooledPrefixes:'4P',erectPattern:'scribe cut|erect onto ship|\\bweld to\\b|\\bBL ?\\d+\\b.*\\bto\\b.*\\bBL ?\\d+\\b|block to block',unclearPattern:'build line|consolidat(e|ion) to\\b|mission bay door',
+    queueAmber:2,queueRed:4,ropeWeeks:6,absorbPct:50,sequence:[],mapping:null,projectFilter:'880011',unitPattern:'',nodePattern:'\\b[A-Z]\\d{3}\\b',actPrefix:'',woSuffix:'',trades:'',rules:'',supBuildings:'',unitBlocks:'',groupCap:{},b20CrewOnly:false,siteDisc:'',nearWeeks:8,bpPattern:'readiness for blast',postPattern:'hardstand|\\bPO2\\b',holderPattern:'place ?holder',changePattern:'\\bCR\\b|BMOD|\\bchange\\b|modif',bpLagDays:14,b21LeadDays:42,blockLocations:'',b20ExcludeMoved:true,actBuildings:'',pooledPrefixes:'4P',pipeIdPattern:'\\b[A-Z]{4}-\\d{4}-\\d{6}\\b',installPrefixes:'5P,6P',erectPattern:'scribe cut|erect onto ship|\\bweld to\\b|\\bBL ?\\d+\\b.*\\bto\\b.*\\bBL ?\\d+\\b|block to block',unclearPattern:'build line|consolidat(e|ion) to\\b|mission bay door',
     stations:JSON.parse(JSON.stringify(SAMPLE_STATIONS))};
 }
 function loadCfg(){
@@ -1079,6 +1086,25 @@ function computeSite(){
   for(const v of Object.values(pg)){const cards=v.filter(j=>j.budget>0), sp=v.filter(j=>!(j.budget>0));if(!cards.length||!sp.length)continue;
     const bud=cards.reduce((a,j)=>a+j.budget,0), hps=bud/sp.length; cards.forEach(j=>{j._pool=0;j._hourCard=true}); sp.forEach(j=>{j._pool=j.complete?0:hps});
     pool.acts++;pool.spools+=sp.length;pool.budget+=bud;sp.forEach(j=>{const c=clsOf(j),o=pool.cls[c]||(pool.cls[c]={n:0,h:0});o.n++;o.h+=hps})}
+  // pipe need: link manufactured spools to install jobs (5P/6P) by pipe line, fall back to the activity's typical install date
+  const pipe={has:false,cls:{},acts:{}};
+  const pidRe=safeRe(cfg.pipeIdPattern,'g'), INS=listOf(cfg.installPrefixes);
+  if(pidRe&&INS.length&&pool.acts){
+    const lineOf=x=>x.split('-').slice(0,2).join('-'), inst={};
+    for(const j of data.jobs){if(INS.some(x=>j.act.startsWith(x))){const t=j.desc;pidRe.lastIndex=0;for(const m of t.matchAll(pidRe)){(inst[lineOf(m[0])]||(inst[lineOf(m[0])]=[])).push(j)}}}
+    const actNeed={}, spInfo=[];
+    for(const v of Object.values(pg)){const sp=v.filter(j=>!j._hourCard&&j._pool!=null);for(const j of sp){const ids=[...j.desc.matchAll(pidRe)].map(m=>lineOf(m[0]));const js=ids.flatMap(id=>inst[id]||[]);
+      let installed=false,need=null;if(js.length){installed=js.every(x=>x.complete);need=js.reduce((a,x)=>x.pStart&&(!a||x.pStart<a)?x.pStart:a,null);if(need)(actNeed[j.act]||(actNeed[j.act]=[])).push(need)}
+      spInfo.push({j,installed,need,matched:js.length>0})}}
+    const med={};Object.entries(actNeed).forEach(([a,v])=>{v.sort((x,y)=>x-y);med[a]=v[Math.floor(v.length/2)]});
+    const hpsOf=j=>{const v=pg[j.act];const cards=v.filter(x=>x._hourCard);const n=v.length-cards.length;return n?cards.reduce((a,x)=>a+x.budget,0)/n:0};
+    const hcache={};
+    for(const x of spInfo){const j=x.j;const st=j.complete?'done':/^(accepted|started)/i.test(j.status)?'wip':null;if(!st)continue;if(x.installed&&st==='done'){const o=pipe.cls.installed||(pipe.cls.installed={n:0,h:0});o.n++;continue}
+      const need=x.need||med[j.act]||null, d=need?diffD(need,T):null, band=d==null?'unknown':d<=0?'now':d<=84?'w12':d<=182?'w26':'later';
+      const h=hcache[j.act]??(hcache[j.act]=hpsOf(j)); const k=st+'|'+band, o=pipe.cls[k]||(pipe.cls[k]={n:0,h:0});o.n++;o.h+=h;
+      if(st==='done'){const a=pipe.acts[j.act]||(pipe.acts[j.act]={act:j.act,n:0,h:0,later:0,need:med[j.act]||null});a.n++;a.h+=h;if(band==='later')a.later++}}
+    pipe.has=true;
+  }
   const prodSt={}, prodCode={}, plSt={}, plCode={}, plJobs=[], B={}, blocks={};
   const band=j=>{if(!j.pStart)return'none';const d=diffD(j.pStart,T);return d<0?'over':d<=28?'w4':d<=56?'w8':d<=84?'w12':'later'};
   let wipTot=0,nrNear=0,relTot=0,aheadTot=0,reworkH=0,reworkN=0;
@@ -1157,7 +1183,7 @@ function computeSite(){
   const movedH=bl.reduce((a,o)=>a+(o.moved||0),0), movedN=bl.filter(o=>o.moved).length;
   const nextUnits=units.filter(u=>!u.bpDone&&!u.consStarted).slice(0,5);
   const unitBlk={}; units.forEach(u=>{unitBlk[u.unit.toUpperCase()]=u.block});
-  return {T,near,pool,movedH,movedN,units,unitBlk,blockBp,nextBlocks,nextUnits,prodSt,plSt,prodCode:Object.values(prodCode).sort((a,b)=>b.n-a.n),plCode:Object.values(plCode).sort((a,b)=>b.n-a.n),plJobs:plJobs.sort((a,b)=>(a.j.pStart-b.j.pStart)),B:Object.values(B).sort((a,b)=>(b.wip+b.rel+b.nr)-(a.wip+a.rel+a.nr)),wipTot,relTot,aheadTot,reworkH,reworkN,nrNear,constraintG,blocks:bl,
+  return {T,near,pool,pipe,movedH,movedN,units,unitBlk,blockBp,nextBlocks,nextUnits,prodSt,plSt,prodCode:Object.values(prodCode).sort((a,b)=>b.n-a.n),plCode:Object.values(plCode).sort((a,b)=>b.n-a.n),plJobs:plJobs.sort((a,b)=>(a.j.pStart-b.j.pStart)),B:Object.values(B).sort((a,b)=>(b.wip+b.rel+b.nr)-(a.wip+a.rel+a.nr)),wipTot,relTot,aheadTot,reworkH,reworkN,nrNear,constraintG,blocks:bl,
     unplacedSup:[...new Set(data.jobs.filter(j=>!j.complete&&j.sup&&!bm[j.sup.toLowerCase()]&&!actBld(j)).map(j=>j.sup))]};
 }
 function codesTxt(c){const e=Object.entries(c||{}).sort((a,b)=>b[1]-a[1]);return e.length?e.slice(0,3).map(([k,n])=>`${k} ${n}`).join(', ')+(e.length>3?'…':''):''}
@@ -1218,12 +1244,25 @@ function renderSite(){
       Object.values(bo.g).sort((a,b)=>(b.wip+b.nr)-(a.wip+a.nr)).map(go=>`<tr><td style="padding-left:22px">${go.isSt?`<b style="font-family:var(--mono)">${esc(go.g)}</b>`:go.g.startsWith(STAGE.unclear)?`<span class="pill ask">? ${esc(go.g)}</span>`:esc(go.g)} <span style="color:var(--muted);font-size:.75rem">${go.n} jobs</span></td><td class="n">${fmtH(go.wip)}</td><td class="n">${fmtH(go.rel)}</td><td class="n">${go.ahead>0.5?fmtH(go.ahead):''}</td><td class="n">${fmtH(go.nr)}</td><td class="n">${fmtH(go.nrNear)}</td><td>${bar(go.wip,go.rel,go.nr)}</td><td class="n">${go.isSt?`${go.cap?fmtH(go.cap):'–'}<br><span style="font-size:.7rem;color:var(--muted)">in Stations</span>`:`<input type="number" min="0" data-cap="${esc(bo.b+'|'+go.g)}" value="${cfg.groupCap[bo.b+'|'+go.g]||''}" style="width:80px;text-align:right">`}</td><td>${wkCell(go.wk)}</td></tr>`).join('')).join('')+'</tbody>';
   const pl=SR.pool, pc=k=>pl.cls[k]||{n:0,h:0};
   $('#poolNote').innerHTML=pl.acts?`<p class="note"><b>Pooled budgets (${esc(cfg.pooledPrefixes)}):</b> the hours sit on one “Hours” card per activity, which stays Started for its whole life, so the app spreads each activity’s budget evenly across its job cards (spools). ${pl.acts} activities, ${fmtH(pl.spools)} spools, ${fmtH(pl.budget)} h budget (≈${(pl.budget/pl.spools).toFixed(1)} h per spool). Done: ${fmtH(pc('done').n)} spools (${fmtH(pc('done').h)} h) · <b>WIP: ${fmtH(pc('wip').n)} spools (${fmtH(pc('wip').h)} h)</b> · released: ${fmtH(pc('rel').n)} (${fmtH(pc('rel').h)} h) · not released: ${fmtH(pc('nr').n)} (${fmtH(pc('nr').h)} h).</p>`:'';
+  renderPipe();
   if(SR.unplacedSup.length) $('#bldTable').insertAdjacentHTML('beforeend',`<tfoot><tr><td colspan="9" class="hint">Supervisors not yet placed in a building: ${SR.unplacedSup.map(esc).join(', ')}.</td></tr></tfoot>`);
   // blocks
   $('#blkHint').innerHTML=`The intended flow: B20 builds the structural units → B21 finishes unit structure and consolidates units into blocks → hot-work outfitting → <b>blast &amp; paint</b> → B22 (hardstand, PO2 and cold-work outfit: bolted, no welding). Activities starting <b>5</b> are pre-B&amp;P; activities starting <b>6</b> are post-B&amp;P. Ship erection by the customer (J nodes, scribe cuts, erect onto ship, block to block) is left out. Work that may belong to B21 or B22 is shown in <span style="color:var(--accent);font-weight:700">blue</span> under “To clarify” and isn’t counted until you decide. Pre-B&amp;P work still open after a block’s B&amp;P date counts as carried over (technical debt). <b>B&amp;P date</b> = the last unit coming together (H-node joins and unit consolidation) + ${cfg.bpLagDays} days. Blocks already signed off use their readiness date; blocks with no joins planned yet use the readiness job date. Change work (CR, BMOD) is counted separately. Units are linked to blocks from the job descriptions. A stage is red if its open work is planned to finish after the B&amp;P date, or a sizeable share of it (over 10%, or over 40 h) is already past its planned finish. Amber means held work, or a small amount overdue. “Needed h/wk” = open pre-B&amp;P hours ÷ weeks left.`;
   const cell=(c)=>!c||c.h<0.5?`<td class="cell"><span class="d">${c?'done':'–'}</span></td>`:`<td class="cell ${c.sev}"><div class="h">${fmtH(c.h)} h</div><div class="d">to ${fmtD(c.fin)}${c.held>0.5?` · ${fmtH(c.held)} h held`:''}${c.over>0.5?` · ${fmtH(c.over)} h overdue`:''}</div></td>`;
   $('#blkTable').innerHTML=`<thead><tr><th>Block</th><th>B&amp;P date</th><th class="n">Days</th>${PRE.map(k2=>`<th>${STAGE[k2]}</th>`).join('')}<th style="color:var(--accent)">${STAGE.unclear}</th><th>${STAGE.post}</th><th class="n">Needed h/wk</th><th>Status</th></tr></thead><tbody>${SR.blocks.map(o=>`<tr class="click" data-blk="${esc(o.block)}"><td><b>BL${esc(o.block)}</b>${o.loc?`<br><span class="pill warn">in ${esc(o.loc)}</span>`:''}</td><td>${fmtD(o.bp)}<br><span class="pill mute" style="margin-top:2px">${o.bpSrc==='done'?'through B&amp;P':o.bpSrc==='rule'?'last unit +'+cfg.bpLagDays+'d':o.bpSrc==='ready'?'readiness job':'–'}</span></td><td class="n" style="${o.days!=null&&o.days<0?'color:var(--crit);font-weight:700':''}">${o.days??'–'}</td>${PRE.map(k2=>cell(o.st[k2])).join('')}${o.unclear&&o.unclear.h>0.5?`<td class="cell ask"><div class="h">${fmtH(o.unclear.h)} h</div><div class="d">${o.unclear.n} job cards · to ${fmtD(o.unclear.fin)}</div></td>`:'<td class="cell"><span class="d">–</span></td>'}${o.post&&o.post.h>0.5?`<td class="cell"><div class="h">${fmtH(o.post.h)} h</div><div class="d">to ${fmtD(o.post.fin)}</div></td>`:'<td class="cell"><span class="d">–</span></td>'}<td class="n">${o.perWk?fmtH(o.perWk):o.pre>0.5&&o.days!=null&&o.days<=0?'<span class="pill crit">late</span>':'–'}</td><td style="min-width:190px">${pill(o.sev,'')} <span style="font-size:.75rem">${o.debt?`${fmtH(o.debt)} h carried past B&amp;P${o.chg>0.5?` (${fmtH(o.chg)} h change)`:''}`:o.moved?`${fmtH(o.moved)} h being finished in ${esc(o.loc)}`:!o.bp?'No B&amp;P date found':o.flags.length?'Plan conflict: see detail':''}</span></td></tr>`).join('')}</tbody>`;
   renderBlockDetail();
+}
+function renderPipe(){
+  const P=SR.pipe; if(!P||!P.has){$('#pipeCard').hidden=true;return} $('#pipeCard').hidden=false;
+  const g=k=>P.cls[k]||{n:0,h:0}, sum=(st,bs)=>bs.reduce((a,b)=>({n:a.n+g(st+'|'+b).n,h:a.h+g(st+'|'+b).h}),{n:0,h:0});
+  const notInst=sum('done',['now','w12','w26','later','unknown']);
+  $('#pipeHint').innerHTML=`Pipe spools that are made (Finished/Closed) are linked to their install job cards (${esc(cfg.installPrefixes)}) by pipe line number. Where an install job doesn’t name the pipe, the activity’s typical install date is used. “Needed” = planned start of the install job. Install jobs left open after the pipe is fitted will make the stock look bigger than it is.`;
+  const k=(l,v,sub)=>`<div class="kpi card" style="padding:10px 12px"><div class="l">${l}</div><div class="n">${v}</div><div class="s">${sub}</div></div>`;
+  const t=(st,b,l)=>{const x=g(st+'|'+b);return k(l,fmtH(x.n)+' spools',fmtH(x.h)+' h')};
+  $('#pipeTiles').innerHTML=k('Made, not installed',fmtH(notInst.n)+' spools',`${fmtH(notInst.h)} h · ${fmtH(g('installed').n)} installed`)+t('done','later','Made, not needed for 26+ wks')+t('done','w26','Made, needed in 12–26 wks')+t('done','w12','Made, needed within 12 wks')+t('done','now','Made, needed now / overdue')+
+    `<div class="kpi card" style="padding:10px 12px;border:2px solid var(--warn)"><div class="l">In work now, not needed for 26+ wks</div><div class="n">${fmtH(g('wip|later').n)} spools</div><div class="s">${fmtH(g('wip|later').h)} h: work fronts opened well ahead of need</div></div>`;
+  const rows=Object.values(P.acts).sort((a,b)=>b.n-a.n).slice(0,15);
+  $('#pipeTable').innerHTML=`<thead><tr><th>Activity</th><th class="n">Made, not installed</th><th class="n">Hours</th><th class="n">Not needed 26+ wks</th><th>Typical install start</th><th class="n">Weeks until needed</th></tr></thead><tbody>${rows.map(a=>`<tr><td><b style="font-family:var(--mono)">${esc(a.act)}</b></td><td class="n">${fmtH(a.n)}</td><td class="n">${fmtH(a.h)}</td><td class="n">${fmtH(a.later)}</td><td>${fmtD(a.need)}</td><td class="n">${a.need?Math.max(0,Math.round(diffD(a.need,SR.T)/7)):'–'}</td></tr>`).join('')}</tbody>`;
 }
 function renderBlockDetail(){
   const box=$('#blkDetail'), o=SR&&SR.blocks.find(b=>b.block===selBlock);
