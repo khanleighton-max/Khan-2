@@ -227,19 +227,19 @@
     </section>
     <section class="kpis" id="siteKpis"></section>
     <section class="card">
-      <h2>Manufacture constraints on active work</h2>
-      <p class="hint">Open job cards in Planning Ready, Released, Started or Accepted (including Suspended) that have a MANUFACTURE code set.</p>
+      <h2>Work production has, with a manufacture constraint</h2>
+      <p class="hint"><b>Released</b>: enabled for production to accept. <b>Accepted</b>: production has taken it on to start within 3 weeks. <b>Started</b>: in work and should have no issues. <b>Suspended</b>: started, but production hit an issue and can’t progress. Counts are job cards with a MANUFACTURE code out of all open job cards in that status.</p>
       <div class="kpis" id="mfgTiles"></div>
       <h3>By constraint code</h3>
       <div class="tablewrap"><table id="mfgMatrix"></table></div>
     </section>
     <section class="card">
-      <h2>Coming up: Planning Ongoing work that already has a constraint</h2>
-      <p class="hint" id="poHint"></p>
-      <div class="kpis" id="poTiles"></div>
-      <h3>By constraint code</h3>
+      <h2>Work not started yet, with a manufacture constraint</h2>
+      <p class="hint"><b>Planning Ongoing</b>: planning hasn’t released it, so production can’t start. <b>Planning Ready</b>: planning has done its part, but supply chain may still be holding it. Grouped by planned start date.</p>
+      <div class="tablewrap"><table id="poBands"></table></div>
+      <h3>By constraint code and planned start</h3>
       <div class="tablewrap"><table id="poCodes"></table></div>
-      <h3>Job cards starting soonest</h3>
+      <h3>Constrained job cards starting in the next 12 weeks (or already overdue to start)</h3>
       <div class="tablewrap"><table id="poJobs"></table></div>
     </section>
     <section class="card">
@@ -253,7 +253,7 @@
     <section class="card">
       <h2>Blocks to blast &amp; paint</h2>
       <p class="hint" id="blkHint"></p>
-      <div class="legend"><span class="pill crit">✕ Finishes after B&amp;P, or overdue</span><span class="pill warn">! Has held work</span><span class="pill good">✓ On plan</span><span class="pill mute">– Nothing open</span></div>
+      <div class="legend"><span class="pill crit">✕ Finishes after B&amp;P, overdue, or carried past B&amp;P</span><span class="pill warn">! Has held work</span><span class="pill good">✓ On plan</span><span class="pill mute">– Nothing open</span></div>
       <div class="tablewrap"><table id="blkTable"></table></div>
     </section>
     <section class="card" id="blkDetail"><p class="empty" style="color:var(--muted)">Tap a block to see its units, which buildings hold the work, and where the hand-offs break.</p></section>
@@ -308,7 +308,7 @@
   <h3>Stage patterns (matched against the job description)</h3>
   <div class="form">
     <label>Blast &amp; paint readiness job<input id="pBp"></label>
-    <label>Work after B&amp;P (link-up, erection)<input id="pPost"></label>
+    <label>Extra post-B&amp;P work<small>Activities starting 6 are always post-B&amp;P. Add a pattern only for exceptions</small><input id="pPost"></label>
     <label>Placeholders (kept out of the stages)<input id="pHold"></label>
   </div>
   <label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:.85rem"><input type="checkbox" id="crewOnly" style="width:auto"> B20 flow view: count only work held by B20 supervisors</label>
@@ -405,7 +405,7 @@ const DRUM_BOX={x:905,y:55,w:88,h:340};
 function defaultConfig(){
   return {hoursPerHead:28.5,dataDate:'',prefixFilter:'',stripCrew:true,
     drum:{name:'Blast & paint',pulseDays:20,firstDate:'',ulStations:5,slaDays:2,timing:'plan'},
-    queueAmber:2,queueRed:4,ropeWeeks:6,absorbPct:50,sequence:[],mapping:null,projectFilter:'880011',unitPattern:'',nodePattern:'\\b[A-Z]\\d{3}\\b',actPrefix:'',woSuffix:'',trades:'',rules:'',supBuildings:'',unitBlocks:'',groupCap:{},b20CrewOnly:false,siteDisc:'',nearWeeks:8,bpPattern:'readiness for blast',postPattern:'post paint|erect onto ship|link ?up|hardstand|build line|scribe cut|\\bweld to\\b|consolidat(e|ion) to\\b|mission bay door|\\bPO2\\b',holderPattern:'place ?holder',
+    queueAmber:2,queueRed:4,ropeWeeks:6,absorbPct:50,sequence:[],mapping:null,projectFilter:'880011',unitPattern:'',nodePattern:'\\b[A-Z]\\d{3}\\b',actPrefix:'',woSuffix:'',trades:'',rules:'',supBuildings:'',unitBlocks:'',groupCap:{},b20CrewOnly:false,siteDisc:'',nearWeeks:8,bpPattern:'readiness for blast',postPattern:'',holderPattern:'place ?holder',
     stations:JSON.parse(JSON.stringify(SAMPLE_STATIONS))};
 }
 function loadCfg(){
@@ -978,9 +978,10 @@ $('#jOk').onclick=()=>{const ki=pendingJoin.headers.indexOf($('#jKey').value), r
 
 /* ---------- site model ---------- */
 const DISC={S:'Structure',P:'Pipe',E:'Electrical',M:'Mechanical',O:'Outfit',H:'HVAC'};
-const STAGE={holder:'Placeholders (kits)',unitfab:'Unit fab (B20 scope)',unitcons:'Unit consolidation',po1:'PO1 outfit',blockcons:'Block consolidation',bp:'B&P readiness',post:'After B&P (link-up, erection)',other:'Other disciplines'};
-const PRE=['unitfab','unitcons','po1','blockcons'];
-const ACTIVE=/^(planning ready|released|started|accepted)/i;
+const STAGE={holder:'Placeholders (kits)',unitfab:'Unit fab (B20)',unitcons:'Unit consolidation (B21)',blockcons:'Block consolidation (B21)',po1:'Hot-work outfit (PO1)',bp:'B&P readiness',post:'After B&P: cold outfit (6x)',other:'Other (part manufacture, NC…)'};
+const PRE=['unitfab','unitcons','blockcons','po1'];
+const PROD_ST=['Released','Accepted','Started','Started Suspended','Accepted Suspended'], PLAN_ST=['Planning Ongoing','Planning Ready'];
+const BANDS=[['over','Start overdue'],['w4','0–4 wks'],['w8','4–8 wks'],['w12','8–12 wks'],['later','12+ wks'],['none','No start date']];
 function arrowMap(text,lower){const m={};String(text||'').split('\n').forEach(l=>{if(/^\s*#/.test(l))return;const x=/^\s*(.+?)\s*->\s*(.+?)\s*(#.*)?$/.exec(l);if(x)m[lower?x[1].toLowerCase():x[1].toUpperCase()]=x[2].trim()});return m}
 const supMap=()=>arrowMap(cfg.supBuildings,true);
 function safeRe(p,f){try{return p?new RegExp(p,f):null}catch(e){return null}}
@@ -997,11 +998,13 @@ function computeSite(){
   const bpRe=safeRe(cfg.bpPattern,'i'), postRe=safeRe(cfg.postPattern,'i'), {rules}=parseRules(cfg.rules), disc=cfg.siteDisc;
   const near=addD(T,(+cfg.nearWeeks||8)*7);
   const holdRe=safeRe(cfg.holderPattern,'i');
-  const stageOf=j=>{if(bpRe&&bpRe.test(j.desc))return'bp';if(holdRe&&holdRe.test(j.desc))return'holder';if((postRe&&postRe.test(j.desc))||/^J/i.test(j.node))return'post';if(j.act[1]!=='S')return'other';
+  const stageOf=j=>{if(bpRe&&bpRe.test(j.desc))return'bp';if(holdRe&&holdRe.test(j.desc))return'holder';
+    if(j.act[0]==='6'||(postRe&&postRe.test(j.desc)))return'post';if(j.act[0]!=='5')return'other';if(j.act[1]!=='S')return'po1';
     const blk=/^\d[A-Z]\d\d/.test(j.act);if(/^H/i.test(j.node))return'blockcons';if(j.sfx==='PREP'||j.sfx==='ASSY')return blk?'blockcons':'unitfab';if(j.sfx==='EREC')return blk?'blockcons':'unitcons';return'po1'};
   const blockOf=j=>{const m=/^\d[A-Z](\d\d)/.exec(j.act);if(m)return m[1];const u=(j.unit||'').toUpperCase();if(u&&ub[u])return ub[u];const b=/\b(?:BL|BLK ?|BLOCK ?)(\d{2})\b/i.exec(j.desc);return b?b[1]:''};
   const bldOf=j=>j.sup?(bm[j.sup.toLowerCase()]||'Supervisor not placed'):(j.released?'No supervisor':'Not released');
-  const mfgA={}, mfgP={}, stA={}, poJobs=[], B={}, blocks={};
+  const prodSt={}, prodCode={}, plSt={}, plCode={}, plJobs=[], B={}, blocks={};
+  const band=j=>{if(!j.pStart)return'none';const d=diffD(j.pStart,T);return d<0?'over':d<=28?'w4':d<=56?'w8':d<=84?'w12':'later'};
   let wipTot=0,nrNear=0;
   for(const j of data.jobs){
     j._st=stageOf(j); j._b=blockOf(j);
@@ -1010,17 +1013,21 @@ function computeSite(){
     const rem=remOf(j);
     // blocks (structure + all disciplines that belong to a block)
     if(j._b){const k=j._b, o=blocks[k]||(blocks[k]={block:k,bp:null,bpJob:null,st:{},units:{},bld:{},held:0});
+      if(j._st==='post'){const c=o.post||(o.post={h:0,n:0,fin:null});c.h+=rem;c.n++;if(j.pFinish&&(!c.fin||j.pFinish>c.fin))c.fin=j.pFinish}
       if(PRE.includes(j._st)){const c=o.st[j._st]||(o.st[j._st]={h:0,n:0,fin:null,held:0,over:0});c.h+=rem;c.n++;if(j.pFinish&&(!c.fin||j.pFinish>c.fin))c.fin=j.pFinish;if(j.hold){c.held+=rem;o.held+=rem}if(j.pFinish&&j.pFinish<T)c.over+=rem;
         const b=bldOf(j);o.bld[b]=(o.bld[b]||0)+rem;
         if(j.unit){const u=o.units[j.unit]||(o.units[j.unit]={unit:j.unit,st:{}});const cu=u.st[j._st]||(u.st[j._st]={h:0,start:null,fin:null,held:0});cu.h+=rem;if(j.pStart&&(!cu.start||j.pStart<cu.start))cu.start=j.pStart;if(j.pFinish&&(!cu.fin||j.pFinish>cu.fin))cu.fin=j.pFinish;if(j.hold)cu.held+=rem}}}
     if(disc&&j.act[1]!==disc) continue;
-    // manufacture constraints
-    if(j.mfg){const code=j.mfg.split(/\s+-\s+/)[0].trim()||j.mfg;
-      if(ACTIVE.test(j.status)){const r=mfgA[code]||(mfgA[code]={code,n:0,h:0,by:{},age:0,late:0});r.n++;r.h+=rem;r.by[j.status]=(r.by[j.status]||0)+1;r.age=Math.max(r.age,j.mfgSet?diffD(T,j.mfgSet):0);if(j.mfgFc&&j.mfgFc<T)r.late++;const t=stA[j.status]||(stA[j.status]={n:0,h:0});t.n++;t.h+=rem}
-      else if(/planning ongoing/i.test(j.status)&&j.pStart&&j.pStart<=near){const r=mfgP[code]||(mfgP[code]={code,n:0,h:0,age:0,late:0});r.n++;r.h+=rem;r.age=Math.max(r.age,j.mfgSet?diffD(T,j.mfgSet):0);if(j.mfgFc&&j.mfgFc<T)r.late++;poJobs.push({j,code,rem})}}
+    // holds: production side vs not yet released
+    const code=j.mfg?(j.mfg.split(/\s+-\s+/)[0].trim()||j.mfg):'';
+    if(PROD_ST.includes(j.status)){const t=prodSt[j.status]||(prodSt[j.status]={n:0,nM:0,h:0,hM:0});t.n++;t.h+=rem;
+      if(code){t.nM++;t.hM+=rem;const r=prodCode[code]||(prodCode[code]={code,n:0,h:0,by:{},age:0,late:0});r.n++;r.h+=rem;r.by[j.status]=(r.by[j.status]||0)+1;r.age=Math.max(r.age,j.mfgSet?diffD(T,j.mfgSet):0);if(j.mfgFc&&j.mfgFc<T)r.late++}}
+    else if(PLAN_ST.includes(j.status)){const bd=band(j);const t=(plSt[j.status]||(plSt[j.status]={}))[bd]||(plSt[j.status][bd]={n:0,nM:0,h:0,hM:0});t.n++;t.h+=rem;
+      if(code){t.nM++;t.hM+=rem;const r=plCode[code]||(plCode[code]={code,n:0,h:0,by:{},age:0,late:0});r.n++;r.h+=rem;r.by[bd]=(r.by[bd]||0)+1;r.age=Math.max(r.age,j.mfgSet?diffD(T,j.mfgSet):0);if(j.mfgFc&&j.mfgFc<T)r.late++;
+        if(bd!=='later'&&bd!=='none')plJobs.push({j,code,rem,bd})}}
     // buildings
     const b=bldOf(j); let g=STAGE[j._st]||j._st, isSt=false;
-    if(j._st==='other') g=(DISC[j.act[1]]||j.act.slice(0,2))+' work';
+    if(['po1','post','other'].includes(j._st)&&j.act[1]!=='S') g+=' · '+(DISC[j.act[1]]||j.act.slice(0,2));
     if(b==='B20'&&j._st!=='other'){const r=resolve(j,rules);if(r.src!=='unmapped'&&r.src!=='excluded'&&r.codes[0]){g=r.codes[0];isSt=true}}
     const bo=B[b]||(B[b]={b,g:{},wip:0,nr:0});const go=bo.g[g]||(bo.g[g]={g,isSt,wip:0,nr:0,nrNear:0,n:0});
     go.n++; if(j.released){go.wip+=rem;bo.wip+=rem;wipTot+=rem}else{go.nr+=rem;bo.nr+=rem;if(j.pStart&&j.pStart<=near){go.nrNear+=rem;nrNear+=rem}}
@@ -1037,36 +1044,40 @@ function computeSite(){
     PRE.forEach(k=>{const c=o.st[k];if(!c||c.h<0.5){if(c)c.sev='mute';return}
       c.sev=(o.bp&&c.fin&&c.fin>o.bp)||c.over>Math.max(40,0.1*c.h)?'crit':(c.held>0.5||c.over>0.5)?'warn':'good';
       if(c.sev==='crit')worst='crit';else if(c.sev==='warn'&&worst!=='crit')worst='warn'});
-    if(o.bpDone&&pre>0.5){o.flags.push(`B&P readiness is signed off but ${fmtH(pre)} h of pre-B&P work is still open`);worst='crit'}
+    o.debt=(o.bpDone||(o.bp&&o.bp<T))&&pre>0.5?pre:0;
+    if(o.debt){o.flags.push(`${fmtH(pre)} h of pre-B&P (5-prefix) work carried past B&P${o.bpDone?' (readiness signed off)':''}`);worst='crit'}
     if(!o.bp) o.flags.push('No B&P readiness job found for this block');
     o.days=o.bp?diffD(o.bp,T):null; o.perWk=o.bp&&o.days>0?pre/(o.days/7):null; o.sev=worst;
     return o}).sort((a,b)=>((a.bp||new Date(8.64e15))-(b.bp||new Date(8.64e15)))||natCmp(a.block,b.block));
-  return {T,near,mfgA:Object.values(mfgA).sort((a,b)=>b.n-a.n),mfgP:Object.values(mfgP).sort((a,b)=>b.n-a.n),stA,poJobs:poJobs.sort((a,b)=>(a.j.pStart-b.j.pStart)),B:Object.values(B).sort((a,b)=>(b.wip+b.nr)-(a.wip+a.nr)),wipTot,nrNear,constraintG,blocks:bl,
+  return {T,near,prodSt,plSt,prodCode:Object.values(prodCode).sort((a,b)=>b.n-a.n),plCode:Object.values(plCode).sort((a,b)=>b.n-a.n),plJobs:plJobs.sort((a,b)=>(a.j.pStart-b.j.pStart)),B:Object.values(B).sort((a,b)=>(b.wip+b.nr)-(a.wip+a.nr)),wipTot,nrNear,constraintG,blocks:bl,
     unplacedSup:[...new Set(data.jobs.filter(j=>!j.complete&&j.sup&&!bm[j.sup.toLowerCase()]).map(j=>j.sup))]};
 }
 let SR=null, selBlock=null;
 function renderSite(){
   SR=computeSite();
   const msg='<p class="note">Open a Gantt export to use the site dashboards. They need the whole-project data (statuses, manufacture codes, work orders and supervisors), which the sample doesn’t have.</p>';
-  if(!SR){['siteKpis','mfgTiles','poTiles'].forEach(id=>$('#'+id).innerHTML='');['mfgMatrix','poCodes','poJobs','bldTable','blkTable'].forEach(id=>$('#'+id).innerHTML='');$('#bldTable').innerHTML=`<tbody><tr><td>${msg}</td></tr></tbody>`;$('#blkTable').innerHTML=`<tbody><tr><td>${msg}</td></tr></tbody>`;$('#poHint').textContent='';$('#blkHint').textContent='';return}
+  if(!SR){['siteKpis','mfgTiles'].forEach(id=>$('#'+id).innerHTML='');['mfgMatrix','poBands','poCodes','poJobs','bldTable','blkTable'].forEach(id=>$('#'+id).innerHTML='');$('#bldTable').innerHTML=`<tbody><tr><td>${msg}</td></tr></tbody>`;$('#blkTable').innerHTML=`<tbody><tr><td>${msg}</td></tr></tbody>`;$('#blkHint').textContent='';return}
   $('#siteDisc').value=cfg.siteDisc||'';$('#nearWeeks').value=String(cfg.nearWeeks||8);
   const k=(l,v,sub)=>`<div class="kpi card" style="padding:10px 12px"><div class="l">${l}</div><div class="n">${v}</div><div class="s">${sub}</div></div>`;
-  const aN=SR.mfgA.reduce((a,r)=>a+r.n,0), aH=SR.mfgA.reduce((a,r)=>a+r.h,0), pN=SR.mfgP.reduce((a,r)=>a+r.n,0), pH=SR.mfgP.reduce((a,r)=>a+r.h,0);
-  const atRisk=SR.blocks.filter(b=>b.sev==='crit').length, c=SR.constraintG;
+  const sum=(o,f)=>Object.values(o).reduce((a,x)=>a+f(x),0);
+  const pN=sum(SR.prodSt,t=>t.nM), pH=sum(SR.prodSt,t=>t.hM);
+  const near12=(f)=>PLAN_ST.reduce((a,st)=>a+['over','w4','w8','w12'].reduce((b,bd)=>b+((SR.plSt[st]||{})[bd]?f(SR.plSt[st][bd]):0),0),0);
+  const debt=SR.blocks.filter(b=>b.debt), atRisk=SR.blocks.filter(b=>b.sev==='crit').length, c=SR.constraintG;
   $('#siteKpis').innerHTML=k('WIP across the site',fmtH(SR.wipTot)+' h','Released, open hours')+k(`Not released, starting in ${cfg.nearWeeks} wks`,fmtH(SR.nrNear)+' h','Coming into the buildings soon')+
-    k('Active work with a constraint',aN,fmtH(aH)+' h with a MANUFACTURE code')+k(`Planning Ongoing with a constraint`,pN,`${fmtH(pH)} h starting in the next ${cfg.nearWeeks} weeks`)+
+    k('Constrained: with production',pN,fmtH(pH)+' h released, accepted, started or suspended')+k('Constrained: not started, next 12 wks',near12(t=>t.nM),fmtH(near12(t=>t.hM))+' h in Planning Ongoing / Ready')+
+    k('Pre-B&P work carried past B&P',fmtH(debt.reduce((a,b)=>a+b.debt,0))+' h',`On ${debt.length} block${debt.length===1?'':'s'}: technical debt passed downstream`)+
     k('Blocks off track for B&P',`${atRisk} of ${SR.blocks.length}`,'From the plan dates and holds')+k('Most weeks of WIP',c?esc(c.g):'–',c?`${esc(c.b)} · ${fmtW(c.wk)} weeks in front`:'Type capacities in the building table');
-  // active mfg
-  const order=['Planning Ready','Released','Accepted','Started','Accepted Suspended','Started Suspended'];
-  const sts=order.filter(x=>SR.stA[x]).concat(Object.keys(SR.stA).filter(x=>!order.includes(x)));
-  $('#mfgTiles').innerHTML=sts.map(x=>k(esc(x),SR.stA[x].n,fmtH(SR.stA[x].h)+' h held')).join('')||'<p class="note">No active job cards have a manufacture constraint.</p>';
-  $('#mfgMatrix').innerHTML=SR.mfgA.length?`<thead><tr><th>Code</th>${sts.map(x=>`<th class="n">${esc(x)}</th>`).join('')}<th class="n">Total jobs</th><th class="n">Open h</th><th class="n">Oldest (days)</th><th class="n">Past forecast clear date</th></tr></thead><tbody>${SR.mfgA.map(r=>`<tr><td><b>${esc(r.code)}</b></td>${sts.map(x=>`<td class="n">${r.by[x]||''}</td>`).join('')}<td class="n"><b>${r.n}</b></td><td class="n">${fmtH(r.h)}</td><td class="n">${r.age||''}</td><td class="n">${r.late?`<span class="pill crit">${r.late}</span>`:''}</td></tr>`).join('')}</tbody>`:'';
-  // planning ongoing
-  $('#poHint').innerHTML=`Open job cards still in <b>Planning Ongoing</b>, with a MANUFACTURE code, planned to start by <b>${fmtD(SR.near)}</b> (the next ${cfg.nearWeeks} weeks). These are next in line and already have issues attached.`;
-  $('#poTiles').innerHTML=k('Job cards',pN,'Planning Ongoing with a constraint')+k('Hours',fmtH(pH)+' h','Open hours on them')+k('Already late to start',SR.poJobs.filter(x=>x.j.pStart<SR.T).length,'Planned start has passed')+k('Past forecast clear date',SR.mfgP.reduce((a,r)=>a+r.late,0),'Issue forecast date has passed');
-  $('#poCodes').innerHTML=SR.mfgP.length?`<thead><tr><th>Code</th><th class="n">Jobs</th><th class="n">Open h</th><th class="n">Oldest (days)</th><th class="n">Past forecast</th></tr></thead><tbody>${SR.mfgP.map(r=>`<tr><td><b>${esc(r.code)}</b></td><td class="n">${r.n}</td><td class="n">${fmtH(r.h)}</td><td class="n">${r.age||''}</td><td class="n">${r.late?`<span class="pill crit">${r.late}</span>`:''}</td></tr>`).join('')}</tbody>`:'<tbody><tr><td>None in this window.</td></tr></tbody>';
+  // production side
+  const sts=PROD_ST.filter(x=>SR.prodSt[x]);
+  $('#mfgTiles').innerHTML=sts.map(x=>{const t=SR.prodSt[x];return k(esc(x),`${t.nM} <span style="font-size:.85rem;font-weight:400;color:var(--muted)">of ${t.n}</span>`,`${fmtH(t.hM)} h constrained · ${t.n?Math.round(100*t.nM/t.n):0}% of job cards`)}).join('');
+  $('#mfgMatrix').innerHTML=SR.prodCode.length?`<thead><tr><th>Code</th>${sts.map(x=>`<th class="n">${esc(x)}</th>`).join('')}<th class="n">Total jobs</th><th class="n">Open h</th><th class="n">Oldest (days)</th><th class="n">Past forecast clear date</th></tr></thead><tbody>${SR.prodCode.map(r=>`<tr><td><b>${esc(r.code)}</b></td>${sts.map(x=>`<td class="n">${r.by[x]||''}</td>`).join('')}<td class="n"><b>${r.n}</b></td><td class="n">${fmtH(r.h)}</td><td class="n">${r.age||''}</td><td class="n">${r.late?`<span class="pill crit">${r.late}</span>`:''}</td></tr>`).join('')}</tbody>`:'<tbody><tr><td>No constrained job cards with production.</td></tr></tbody>';
+  // not started, banded
+  const bands=BANDS.filter(([bd])=>PLAN_ST.some(st=>(SR.plSt[st]||{})[bd]));
+  const bc=(t)=>t?`<td class="n"><b>${t.nM}</b> <span style="color:var(--muted)">of ${t.n}</span><br><span style="font-size:.75rem;color:var(--muted)">${fmtH(t.hM)} h constrained</span></td>`:'<td class="n" style="color:var(--muted)">–</td>';
+  $('#poBands').innerHTML=`<thead><tr><th>Status</th>${bands.map(([,l])=>`<th class="n">${l}</th>`).join('')}</tr></thead><tbody>${PLAN_ST.map(st=>`<tr><td><b>${st}</b></td>${bands.map(([bd])=>bc((SR.plSt[st]||{})[bd])).join('')}</tr>`).join('')}</tbody>`;
+  $('#poCodes').innerHTML=SR.plCode.length?`<thead><tr><th>Code</th>${bands.map(([,l])=>`<th class="n">${l}</th>`).join('')}<th class="n">Total jobs</th><th class="n">Open h</th><th class="n">Oldest (days)</th><th class="n">Past forecast</th></tr></thead><tbody>${SR.plCode.map(r=>`<tr><td><b>${esc(r.code)}</b></td>${bands.map(([bd])=>`<td class="n">${r.by[bd]||''}</td>`).join('')}<td class="n"><b>${r.n}</b></td><td class="n">${fmtH(r.h)}</td><td class="n">${r.age||''}</td><td class="n">${r.late?`<span class="pill crit">${r.late}</span>`:''}</td></tr>`).join('')}</tbody>`:'<tbody><tr><td>None.</td></tr></tbody>';
   const bm=supMap();
-  $('#poJobs').innerHTML=SR.poJobs.length?`<thead><tr><th>Start</th><th>Job card</th><th>Block / unit</th><th>Building</th><th>Code</th><th class="n">Open h</th><th class="n">Set (days ago)</th><th>Forecast clear</th></tr></thead><tbody>${SR.poJobs.slice(0,40).map(({j,code,rem})=>`<tr><td style="${j.pStart<SR.T?'color:var(--crit);font-weight:700':''}">${fmtD(j.pStart)}</td><td>${esc(j.job)}<br><span style="color:var(--muted);font-size:.75rem">${esc(wrapText(j.desc,60))}</span></td><td>${j._b?'BL'+esc(j._b):'–'}${j.unit?' · '+esc(j.unit):''}</td><td>${esc(j.sup?(bm[j.sup.toLowerCase()]||'?'):'–')}</td><td><b>${esc(code)}</b></td><td class="n">${fmtH(rem)}</td><td class="n">${j.mfgSet?diffD(SR.T,j.mfgSet):''}</td><td style="${j.mfgFc&&j.mfgFc<SR.T?'color:var(--crit);font-weight:700':''}">${fmtD(j.mfgFc)}</td></tr>`).join('')}</tbody>`:'';
+  $('#poJobs').innerHTML=SR.plJobs.length?`<thead><tr><th>Start</th><th>Status</th><th>Job card</th><th>Block / unit</th><th>Building</th><th>Code</th><th class="n">Open h</th><th class="n">Set (days ago)</th><th>Forecast clear</th></tr></thead><tbody>${SR.plJobs.slice(0,60).map(({j,code,rem})=>`<tr><td style="${j.pStart<SR.T?'color:var(--crit);font-weight:700':''}">${fmtD(j.pStart)}</td><td>${esc(j.status)}</td><td>${esc(j.job)}<br><span style="color:var(--muted);font-size:.75rem">${esc(wrapText(j.desc,60))}</span></td><td>${j._b?'BL'+esc(j._b):'–'}${j.unit?' · '+esc(j.unit):''}</td><td>${esc(j.sup?(bm[j.sup.toLowerCase()]||'?'):'–')}</td><td><b>${esc(code)}</b></td><td class="n">${fmtH(rem)}</td><td class="n">${j.mfgSet?diffD(SR.T,j.mfgSet):''}</td><td style="${j.mfgFc&&j.mfgFc<SR.T?'color:var(--crit);font-weight:700':''}">${fmtD(j.mfgFc)}</td></tr>`).join('')}</tbody>`:'';
   // buildings
   const maxH=Math.max(1,...SR.B.flatMap(b=>Object.values(b.g).map(g=>g.wip+g.nr)));
   const bar=(w,nr)=>`<div style="display:flex;gap:2px;width:160px"><div class="bar" style="width:${100*w/maxH}%"></div><div class="bar nr" style="width:${100*nr/maxH}%"></div></div>`;
@@ -1076,9 +1087,9 @@ function renderSite(){
       Object.values(bo.g).sort((a,b)=>(b.wip+b.nr)-(a.wip+a.nr)).map(go=>`<tr><td style="padding-left:22px">${go.isSt?`<b style="font-family:var(--mono)">${esc(go.g)}</b>`:esc(go.g)} <span style="color:var(--muted);font-size:.75rem">${go.n} jobs</span></td><td class="n">${fmtH(go.wip)}</td><td class="n">${fmtH(go.nr)}</td><td class="n">${fmtH(go.nrNear)}</td><td>${bar(go.wip,go.nr)}</td><td class="n">${go.isSt?`${go.cap?fmtH(go.cap):'–'}<br><span style="font-size:.7rem;color:var(--muted)">in Stations</span>`:`<input type="number" min="0" data-cap="${esc(bo.b+'|'+go.g)}" value="${cfg.groupCap[bo.b+'|'+go.g]||''}" style="width:80px;text-align:right">`}</td><td>${wkCell(go.wk)}</td></tr>`).join('')).join('')+'</tbody>';
   if(SR.unplacedSup.length) $('#bldTable').insertAdjacentHTML('beforeend',`<tfoot><tr><td colspan="7" class="hint">Supervisors not yet placed in a building: ${SR.unplacedSup.map(esc).join(', ')}.</td></tr></tfoot>`);
   // blocks
-  $('#blkHint').innerHTML=`Each block’s blast &amp; paint date is the planned finish of its “Readiness for Blast and Paint” job card. Units are linked to blocks from the job descriptions. A stage is red if its open work is planned to finish after the B&amp;P date, or a sizeable share of it (over 10%, or over 40 h) is already past its planned finish. Amber means held work, or a small amount overdue. “Needed h/wk” = open pre-B&amp;P hours ÷ weeks left.`;
+  $('#blkHint').innerHTML=`The intended flow: B20 builds the structural units → B21 finishes unit structure and consolidates units into blocks → hot-work outfitting → <b>blast &amp; paint</b> → B22 cold-work outfit (bolted, no welding). Activities starting <b>5</b> are pre-B&amp;P; activities starting <b>6</b> are post-B&amp;P. Pre-B&amp;P work still open after a block’s B&amp;P date counts as carried over (technical debt). Each block’s blast &amp; paint date is the planned finish of its “Readiness for Blast and Paint” job card. Units are linked to blocks from the job descriptions. A stage is red if its open work is planned to finish after the B&amp;P date, or a sizeable share of it (over 10%, or over 40 h) is already past its planned finish. Amber means held work, or a small amount overdue. “Needed h/wk” = open pre-B&amp;P hours ÷ weeks left.`;
   const cell=(c)=>!c||c.h<0.5?`<td class="cell"><span class="d">${c?'done':'–'}</span></td>`:`<td class="cell ${c.sev}"><div class="h">${fmtH(c.h)} h</div><div class="d">to ${fmtD(c.fin)}${c.held>0.5?` · ${fmtH(c.held)} h held`:''}${c.over>0.5?` · ${fmtH(c.over)} h overdue`:''}</div></td>`;
-  $('#blkTable').innerHTML=`<thead><tr><th>Block</th><th>B&amp;P date</th><th class="n">Days</th>${PRE.map(k2=>`<th>${STAGE[k2]}</th>`).join('')}<th class="n">Needed h/wk</th><th>Status</th></tr></thead><tbody>${SR.blocks.map(o=>`<tr class="click" data-blk="${esc(o.block)}"><td><b>BL${esc(o.block)}</b></td><td>${fmtD(o.bp)}${o.bpDone?' <span class="pill mute">signed off</span>':''}</td><td class="n" style="${o.days!=null&&o.days<0?'color:var(--crit);font-weight:700':''}">${o.days??'–'}</td>${PRE.map(k2=>cell(o.st[k2])).join('')}<td class="n">${o.perWk?fmtH(o.perWk):o.pre>0.5&&o.days!=null&&o.days<=0?'<span class="pill crit">late</span>':'–'}</td><td>${pill(o.sev,'')}${o.flags.length?` <span style="font-size:.75rem">${esc(o.flags[0])}</span>`:''}</td></tr>`).join('')}</tbody>`;
+  $('#blkTable').innerHTML=`<thead><tr><th>Block</th><th>B&amp;P date</th><th class="n">Days</th>${PRE.map(k2=>`<th>${STAGE[k2]}</th>`).join('')}<th>${STAGE.post}</th><th class="n">Needed h/wk</th><th>Status</th></tr></thead><tbody>${SR.blocks.map(o=>`<tr class="click" data-blk="${esc(o.block)}"><td><b>BL${esc(o.block)}</b></td><td>${fmtD(o.bp)}${o.bpDone?' <span class="pill mute">signed off</span>':''}</td><td class="n" style="${o.days!=null&&o.days<0?'color:var(--crit);font-weight:700':''}">${o.days??'–'}</td>${PRE.map(k2=>cell(o.st[k2])).join('')}${o.post&&o.post.h>0.5?`<td class="cell"><div class="h">${fmtH(o.post.h)} h</div><div class="d">to ${fmtD(o.post.fin)}</div></td>`:'<td class="cell"><span class="d">–</span></td>'}<td class="n">${o.perWk?fmtH(o.perWk):o.pre>0.5&&o.days!=null&&o.days<=0?'<span class="pill crit">late</span>':'–'}</td><td>${pill(o.sev,'')}${o.flags.length?` <span style="font-size:.75rem">${esc(o.flags[0])}</span>`:''}</td></tr>`).join('')}</tbody>`;
   renderBlockDetail();
 }
 function renderBlockDetail(){
