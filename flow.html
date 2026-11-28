@@ -287,6 +287,9 @@
       <p class="hint">Building comes from the job card’s supervisor (set in Buildings &amp; supervisors). B20 work is split by workstation using the mapping rules; other buildings by type of work. <b>WIP</b> = open hours on job cards production has taken on: Accepted, Started or Suspended. <b>Released, not accepted</b> = enabled but not yet taken on. <b>Ahead of plan</b> = released or in-work hours whose planned start is after the near-term window, i.e. work pulled forward. Finished and Closed work is never counted. Weeks of WIP = WIP ÷ weekly capacity. Type a capacity for any row.</p>
       <div class="tablewrap"><table id="bldTable"></table></div>
       <div id="poolNote"></div>
+      <h3>Data check: ETC far above budget</h3>
+      <p class="hint" id="etcHint"></p>
+      <div class="tablewrap"><table id="etcTable"></table></div>
     </section>
     <section class="card" id="pipeCard">
       <h2>Pipe made ahead of need</h2>
@@ -350,6 +353,9 @@
   <h2>Buildings &amp; supervisors</h2>
   <p class="hint">One per line: <code>Supervisor name -> Building</code>. Names must match AVEVA’s spelling (case doesn’t matter). Saved on this device only. Keep it off GitHub.</p>
   <textarea id="bldText" style="min-height:220px" spellcheck="false"></textarea>
+  <h3>Building overrides by job card</h3>
+  <p class="hint">Beats everything else. Match a job card number or text in the description, e.g. <code>OWAD-152 -> B02 Pipe shop</code>.</p>
+  <textarea id="joText" style="min-height:50px" spellcheck="false"></textarea>
   <h3>Buildings by activity prefix</h3>
   <p class="hint">Used when a job card’s supervisor isn’t in the list above, e.g. <code>4P -> B02 Pipe shop</code>. Block locations still win.</p>
   <textarea id="abText" style="min-height:70px" spellcheck="false"></textarea>
@@ -365,6 +371,7 @@
   <div class="form">
     <label>Blast &amp; paint = last unit coming together + (days)<input type="number" id="pLag" min="0"></label>
     <label>B&amp;P date overrides<small>One per line, e.g. <code>BL10 -> 2027-01-18</code>. Beats the rule</small><textarea id="pBpo" style="min-height:60px"></textarea></label>
+    <label>Use budget instead of ETC when ETC is over (× budget)<small>Blank or 0 = always trust ETC</small><input type="number" id="pEtc" min="0" step="0.5"></label>
     <label>PO1 window (days)<small>Time PO1 needs between structural hand-over and ready for B&amp;P</small><input type="number" id="pPo1" min="0"></label>
     <label>Units must leave B20 this many days before their block’s B&amp;P<small>Time for B21 unit consolidation, block consolidation and hot-work outfit</small><input type="number" id="pB21" min="0"></label>
     <label>Change work pattern<small>Counted separately, e.g. CR numbers, BMOD</small><input id="pChg"></label>
@@ -471,7 +478,7 @@ const DRUM_BOX={x:905,y:55,w:88,h:340};
 function defaultConfig(){
   return {hoursPerHead:28.5,dataDate:'',prefixFilter:'',stripCrew:true,
     drum:{name:'Blast & paint',pulseDays:20,firstDate:'',ulStations:5,slaDays:2,timing:'plan'},
-    queueAmber:2,queueRed:4,ropeWeeks:6,absorbPct:50,sequence:[],mapping:null,projectFilter:'880011',unitPattern:'',nodePattern:'\\b[A-Z]\\d{3}\\b',actPrefix:'',woSuffix:'',trades:'',rules:'',supBuildings:'',unitBlocks:'',groupCap:{},b20CrewOnly:false,siteDisc:'',nearWeeks:8,bpPattern:'readiness for blast',postPattern:'hardstand|\\bPO2\\b',holderPattern:'place ?holder',changePattern:'\\bCR\\b|BMOD|\\bchange\\b|modif',bpLagDays:14,b21LeadDays:42,po1WindowDays:60,bpDates:'',blockLocations:'',b20ExcludeMoved:true,actBuildings:'',pooledPrefixes:'4P',blockPriority:'',pipeIdPattern:'\\b[A-Z]{4}-\\d{4}-\\d{6}\\b',installPrefixes:'5P,6P',erectPattern:'scribe cut|erect onto ship|\\bweld to\\b|\\bBL ?\\d+\\b.*\\bto\\b.*\\bBL ?\\d+\\b|block to block',unclearPattern:'build line|consolidat(e|ion) to\\b|mission bay door',
+    queueAmber:2,queueRed:4,ropeWeeks:6,absorbPct:50,sequence:[],mapping:null,projectFilter:'880011',unitPattern:'',nodePattern:'\\b[A-Z]\\d{3}\\b',actPrefix:'',woSuffix:'',trades:'',rules:'',supBuildings:'',unitBlocks:'',groupCap:{},b20CrewOnly:false,siteDisc:'',nearWeeks:8,bpPattern:'readiness for blast',postPattern:'hardstand|\\bPO2\\b',holderPattern:'place ?holder',changePattern:'\\bCR\\b|BMOD|\\bchange\\b|modif',bpLagDays:14,b21LeadDays:42,po1WindowDays:60,bpDates:'',jobBuildings:'',etcCapX:0,blockLocations:'',b20ExcludeMoved:true,actBuildings:'',pooledPrefixes:'4P',blockPriority:'',pipeIdPattern:'\\b[A-Z]{4}-\\d{4}-\\d{6}\\b',installPrefixes:'5P,6P',erectPattern:'scribe cut|erect onto ship|\\bweld to\\b|\\bBL ?\\d+\\b.*\\bto\\b.*\\bBL ?\\d+\\b|block to block',unclearPattern:'build line|consolidat(e|ion) to\\b|mission bay door',
     stations:JSON.parse(JSON.stringify(SAMPLE_STATIONS))};
 }
 function loadCfg(){
@@ -554,7 +561,8 @@ function resolve(j,rules){
   for(const r of rules){ if(r.node&&!(j.node&&r.node.includes(j.node[0].toUpperCase())))continue; if(r.re.test(j.desc||'')) return r.station==='-'?{codes:[],src:'excluded'}:{codes:[baseCode(r.station)],src:'rule'} }
   return {codes:['UNMAPPED'],src:'unmapped'};
 }
-const remOf=j=>j.complete?0:(j._pool!=null?j._pool:(j.rem!=null?j.rem:Math.max(0,j.budget*(1-j.pct/100))));
+const etcOdd=j=>j.rem!=null&&j.budget>0&&j.rem>(+cfg.etcCapX||0)*j.budget;
+const remOf=j=>j.complete?0:(j._pool!=null?j._pool:(j.rem!=null&&!((+cfg.etcCapX>0)&&etcOdd(j))?j.rem:Math.max(0,j.budget*(1-j.pct/100))));
 function phraseOf(j){let t=String(j.desc||'');try{if(cfg.unitPattern)t=t.replace(new RegExp(cfg.unitPattern,'gi'),'');if(cfg.nodePattern)t=t.replace(new RegExp(cfg.nodePattern,'gi'),'')}catch(e){}return t.replace(/\s+/g,' ').trim()||'(no description)'}
 function b20Scope(){
   if(data.kind==='sample') return ()=>true;
@@ -1085,7 +1093,8 @@ function computeSite(){
   const AB=Object.entries(arrowMap(cfg.actBuildings,false)).sort((a,b)=>b[0].length-a[0].length);
   const actBld=j=>{const x=AB.find(([k])=>j.act.startsWith(k));return x?x[1]:''};
   const supBld=j=>(j.sup&&bm[j.sup.toLowerCase()])||actBld(j)||(j.sup?'Supervisor not placed':j.released?'No supervisor':'Not released');
-  const LOC=locMap(), bldOf=j=>(j._b&&LOC[j._b])||supBld(j);
+  const JO=Object.entries(arrowMap(cfg.jobBuildings,false)), jobOv=j=>{const x=JO.find(([k])=>j.job.toUpperCase()===k||j.desc.toUpperCase().includes(k));return x?x[1]:''};
+  const LOC=locMap(), bldOf=j=>jobOv(j)||(j._b&&LOC[j._b])||supBld(j);
   // pooled budgets: hours on hour cards, spread evenly across the activity's job cards (e.g. 4P pipe spools)
   const POOL=listOf(cfg.pooledPrefixes), pg={}, pool={acts:0,spools:0,budget:0,cls:{}};
   for(const j of data.jobs){delete j._pool;j._hourCard=false;if(POOL.some(x=>j.act.startsWith(x)))(pg[j.act]||(pg[j.act]=[])).push(j)}
@@ -1134,7 +1143,7 @@ function computeSite(){
       if(PRE.includes(j._st)){const c=o.st[j._st]||(o.st[j._st]={h:0,n:0,fin:null,held:0,over:0,chg:0,it:[]});c.h+=rem;c.n++;c.it.push([j.pFinish,rem]);if(j.pFinish&&(!c.fin||j.pFinish>c.fin))c.fin=j.pFinish;if(j.hold){c.held+=rem;o.held+=rem}if(j.pFinish&&j.pFinish<T)c.over+=rem;
         const isChg=chgRe&&chgRe.test(j.desc), mcode=j.mfg?(j.mfg.split(/\s+-\s+/)[0].trim()||j.mfg):'';
         if(isChg){c.chg+=rem;o.chg+=rem} if(!j.released)o.nr+=rem; if(mcode){o.mfg+=rem;const cc=o.codes[mcode]||(o.codes[mcode]={n:0,h:0});cc.n++;cc.h+=rem}
-        const b=supBld(j);o.bld[b]=(o.bld[b]||0)+rem;
+        const b=jobOv(j)||supBld(j);o.bld[b]=(o.bld[b]||0)+rem;
         if(j.unit){const u=getU(o,j.unit);const cu=u.st[j._st]||(u.st[j._st]={h:0,start:null,fin:null,held:0});cu.h+=rem;if(j.pStart&&(!cu.start||j.pStart<cu.start))cu.start=j.pStart;if(j.pFinish&&(!cu.fin||j.pFinish>cu.fin))cu.fin=j.pFinish;if(j.hold)cu.held+=rem;
           if(isChg)u.chg+=rem; if(!j.released)u.nr+=rem; if(mcode){u.mfg+=rem;const cc=u.codes[mcode]||(u.codes[mcode]={n:0,h:0});cc.n++;cc.h+=rem}}}}
     if(disc&&j.act[1]!==disc) continue;
@@ -1202,7 +1211,8 @@ function computeSite(){
   const movedH=bl.reduce((a,o)=>a+(o.moved||0),0), movedN=bl.filter(o=>o.moved).length;
   const nextUnits=units.filter(u=>!u.bpDone&&!u.consStarted).slice(0,5);
   const unitBlk={}; units.forEach(u=>{unitBlk[u.unit.toUpperCase()]=u.block});
-  return {T,near,prioBlocks,pool,pipe,movedH,movedN,units,unitBlk,blockBp,nextBlocks,nextUnits,prodSt,plSt,prodCode:Object.values(prodCode).sort((a,b)=>b.n-a.n),plCode:Object.values(plCode).sort((a,b)=>b.n-a.n),plJobs:plJobs.sort((a,b)=>(a.j.pStart-b.j.pStart)),B:Object.values(B).sort((a,b)=>(b.wip+b.rel+b.nr)-(a.wip+a.rel+a.nr)),wipTot,relTot,aheadTot,reworkH,reworkN,nrNear,constraintG,blocks:bl,
+  const etcList=data.jobs.filter(j=>!j.complete&&!j._hourCard&&j.rem!=null&&j.budget>0&&j.rem>3*j.budget&&j.rem-j.budget>200).sort((a,b)=>(b.rem-b.budget)-(a.rem-a.budget));
+  return {T,near,etcList,prioBlocks,pool,pipe,movedH,movedN,units,unitBlk,blockBp,nextBlocks,nextUnits,prodSt,plSt,prodCode:Object.values(prodCode).sort((a,b)=>b.n-a.n),plCode:Object.values(plCode).sort((a,b)=>b.n-a.n),plJobs:plJobs.sort((a,b)=>(a.j.pStart-b.j.pStart)),B:Object.values(B).sort((a,b)=>(b.wip+b.rel+b.nr)-(a.wip+a.rel+a.nr)),wipTot,relTot,aheadTot,reworkH,reworkN,nrNear,constraintG,blocks:bl,
     unplacedSup:[...new Set(data.jobs.filter(j=>!j.complete&&j.sup&&!bm[j.sup.toLowerCase()]&&!actBld(j)).map(j=>j.sup))]};
 }
 function codesTxt(c,all){const e=Object.entries(c||{}).sort((a,b)=>b[1].h-a[1].h);const top=all?e:e.slice(0,3);return e.length?top.map(([k,x])=>`${k} ${fmtH(x.h)} h`).join(', ')+(!all&&e.length>3?'…':''):''}
@@ -1267,6 +1277,9 @@ function renderSite(){
   const pl=SR.pool, pc=k=>pl.cls[k]||{n:0,h:0};
   $('#poolNote').innerHTML=pl.acts?`<p class="note"><b>Pooled budgets (${esc(cfg.pooledPrefixes)}):</b> the hours sit on one “Hours” card per activity, which stays Started for its whole life, so the app spreads each activity’s budget evenly across its job cards (spools). ${pl.acts} activities, ${fmtH(pl.spools)} spools, ${fmtH(pl.budget)} h budget (≈${(pl.budget/pl.spools).toFixed(1)} h per spool). Done: ${fmtH(pc('done').n)} spools (${fmtH(pc('done').h)} h) · <b>WIP: ${fmtH(pc('wip').n)} spools (${fmtH(pc('wip').h)} h)</b> · released: ${fmtH(pc('rel').n)} (${fmtH(pc('rel').h)} h) · not released: ${fmtH(pc('nr').n)} (${fmtH(pc('nr').h)} h).</p>`:'';
   renderPipe();
+  const EL=SR.etcList, extra=EL.reduce((a,j)=>a+j.rem-j.budget,0);
+  $('#etcHint').innerHTML=`${EL.length} open job cards have an ETC more than 3× their planned hours, adding ${fmtH(extra)} h above budget. ${+cfg.etcCapX>0?`<b>Currently using budget × (1 − % complete) instead of ETC where ETC is over ${cfg.etcCapX}× budget.</b>`:'ETC is used as entered. To use budget × (1 − % complete) instead for these, set a limit in Buildings &amp; supervisors → Dates.'}`;
+  $('#etcTable').innerHTML=EL.length?`<thead><tr><th>Job card</th><th>Status</th><th class="n">Planned h</th><th class="n">Actual h</th><th class="n">%</th><th class="n">ETC</th><th class="n">× budget</th></tr></thead><tbody>${EL.slice(0,12).map(j=>`<tr><td>${esc(j.job)}<br><span style="font-size:.75rem;color:var(--muted)">${esc(wrapText(j.desc,70))}</span></td><td>${esc(j.status)}</td><td class="n">${fmtH(j.budget)}</td><td class="n">${fmtH(j.actual)}</td><td class="n">${Math.round(j.pct)}</td><td class="n"><b>${fmtH(j.rem)}</b></td><td class="n">${(j.rem/j.budget).toFixed(0)}×</td></tr>`).join('')}</tbody>`:'';
   if(SR.unplacedSup.length) $('#bldTable').insertAdjacentHTML('beforeend',`<tfoot><tr><td colspan="9" class="hint">Supervisors not yet placed in a building: ${SR.unplacedSup.map(esc).join(', ')}.</td></tr></tfoot>`);
   // blocks
   $('#blkHint').innerHTML=`The intended flow: B20 builds the structural units → B21 finishes unit structure and consolidates units into blocks → hot-work outfitting → <b>blast &amp; paint</b> → B22 (hardstand, PO2 and cold-work outfit: bolted, no welding). Activities starting <b>5</b> are pre-B&amp;P; activities starting <b>6</b> are post-B&amp;P. Ship erection by the customer (J nodes, scribe cuts, erect onto ship, block to block) is left out. Work that may belong to B21 or B22 is shown in <span style="color:var(--accent);font-weight:700">blue</span> under “To clarify” and isn’t counted until you decide. Pre-B&amp;P work still open after a block’s B&amp;P date counts as carried over (technical debt). <b>B&amp;P date</b> = the last unit coming together (H-node joins and unit consolidation) + ${cfg.bpLagDays} days. Blocks already signed off use their readiness date; blocks with no joins planned yet use the readiness job date. Change work (CR, BMOD) is counted separately. Units are linked to blocks from the job descriptions. A stage is red if its open work is planned to finish after the B&amp;P date, or a sizeable share of it (over 10%, or over 40 h) is already past its planned finish. Amber means held work, or a small amount overdue. “Needed h/wk” = open pre-B&amp;P hours ÷ weeks left.`;
@@ -1310,8 +1323,8 @@ $('#siteDisc').onchange=e=>{cfg.siteDisc=e.target.value;saveCfg();render()};
 $('#nearWeeks').onchange=e=>{cfg.nearWeeks=+e.target.value;saveCfg();render()};
 $('#bldTable').addEventListener('change',e=>{const i=e.target.closest('[data-cap]');if(!i)return;const v=parseFloat(i.value);if(v>0)cfg.groupCap[i.dataset.cap]=v;else delete cfg.groupCap[i.dataset.cap];saveCfg();render()});
 $('#blkTable').addEventListener('click',e=>{const tr=e.target.closest('tr[data-blk]');if(!tr)return;selBlock=tr.dataset.blk;renderBlockDetail();$('#blkDetail').scrollIntoView({behavior:'smooth',block:'start'})});
-$('#bBld').onclick=()=>{$('#bldText').value=cfg.supBuildings||'';$('#ubText').value=cfg.unitBlocks||'';$('#crewOnly').checked=!!cfg.b20CrewOnly;$('#locText').value=cfg.blockLocations||'';$('#abText').value=cfg.actBuildings||'';$('#poolText').value=cfg.pooledPrefixes||'';$('#exMoved').checked=cfg.b20ExcludeMoved!==false;$('#pBp').value=cfg.bpPattern||'';$('#pPost').value=cfg.postPattern||'';$('#pHold').value=cfg.holderPattern||'';$('#pLag').value=cfg.bpLagDays??14;$('#pPo1').value=cfg.po1WindowDays??60;$('#pBpo').value=cfg.bpDates||'';$('#pB21').value=cfg.b21LeadDays??42;$('#pChg').value=cfg.changePattern||'';$('#pErect').value=cfg.erectPattern||'';$('#pUncl').value=cfg.unclearPattern||'';$('#dBld').showModal()};
-$('#bldOk').onclick=()=>{cfg.supBuildings=$('#bldText').value;cfg.unitBlocks=$('#ubText').value;cfg.b20CrewOnly=$('#crewOnly').checked;cfg.blockLocations=$('#locText').value;cfg.actBuildings=$('#abText').value;cfg.pooledPrefixes=$('#poolText').value;cfg.b20ExcludeMoved=$('#exMoved').checked;cfg.bpLagDays=Math.max(0,+$('#pLag').value||0);cfg.po1WindowDays=Math.max(0,+$('#pPo1').value||0);cfg.bpDates=$('#pBpo').value;cfg.b21LeadDays=Math.max(0,+$('#pB21').value||0);for(const [id,k] of [['#pBp','bpPattern'],['#pPost','postPattern'],['#pHold','holderPattern'],['#pErect','erectPattern'],['#pUncl','unclearPattern'],['#pChg','changePattern']]){const v=$(id).value;try{new RegExp(v)}catch(e){alert('That pattern isn’t valid: '+v);return}cfg[k]=v}saveCfg();$('#dBld').close();render()};
+$('#bBld').onclick=()=>{$('#bldText').value=cfg.supBuildings||'';$('#ubText').value=cfg.unitBlocks||'';$('#crewOnly').checked=!!cfg.b20CrewOnly;$('#locText').value=cfg.blockLocations||'';$('#abText').value=cfg.actBuildings||'';$('#joText').value=cfg.jobBuildings||'';$('#poolText').value=cfg.pooledPrefixes||'';$('#exMoved').checked=cfg.b20ExcludeMoved!==false;$('#pBp').value=cfg.bpPattern||'';$('#pPost').value=cfg.postPattern||'';$('#pHold').value=cfg.holderPattern||'';$('#pLag').value=cfg.bpLagDays??14;$('#pPo1').value=cfg.po1WindowDays??60;$('#pBpo').value=cfg.bpDates||'';$('#pEtc').value=cfg.etcCapX||'';$('#pB21').value=cfg.b21LeadDays??42;$('#pChg').value=cfg.changePattern||'';$('#pErect').value=cfg.erectPattern||'';$('#pUncl').value=cfg.unclearPattern||'';$('#dBld').showModal()};
+$('#bldOk').onclick=()=>{cfg.supBuildings=$('#bldText').value;cfg.unitBlocks=$('#ubText').value;cfg.b20CrewOnly=$('#crewOnly').checked;cfg.blockLocations=$('#locText').value;cfg.actBuildings=$('#abText').value;cfg.jobBuildings=$('#joText').value;cfg.pooledPrefixes=$('#poolText').value;cfg.b20ExcludeMoved=$('#exMoved').checked;cfg.bpLagDays=Math.max(0,+$('#pLag').value||0);cfg.po1WindowDays=Math.max(0,+$('#pPo1').value||0);cfg.bpDates=$('#pBpo').value;cfg.etcCapX=Math.max(0,+$('#pEtc').value||0);cfg.b21LeadDays=Math.max(0,+$('#pB21').value||0);for(const [id,k] of [['#pBp','bpPattern'],['#pPost','postPattern'],['#pHold','holderPattern'],['#pErect','erectPattern'],['#pUncl','unclearPattern'],['#pChg','changePattern']]){const v=$(id).value;try{new RegExp(v)}catch(e){alert('That pattern isn’t valid: '+v);return}cfg[k]=v}saveCfg();$('#dBld').close();render()};
 try{const t=sessionStorage.getItem('flowTab');if(t)document.querySelector(`#tabs button[data-t="${t}"]`)?.click()}catch(e){}
 
 /* ---------- start ---------- */
