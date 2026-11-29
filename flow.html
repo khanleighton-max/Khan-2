@@ -357,7 +357,7 @@
 <!-- Buildings -->
 <dialog id="dBld"><div class="dlg">
   <h2>Buildings &amp; supervisors</h2>
-  <p class="hint">One per line: <code>Supervisor name -> Building</code>. Names must match AVEVA’s spelling (case doesn’t matter). Saved on this device only. Keep it off GitHub.</p>
+  <p class="hint">One per line: <code>Supervisor name -> Building</code>. For someone who covers several buildings (e.g. a trade superintendent) use <code>-> by stage</code>: each job card then goes to where its stage happens (unit fab → B20, consolidation and hot work → B21, after B&amp;P → B22). Names must match AVEVA’s spelling (case doesn’t matter). Saved on this device only. Keep it off GitHub.</p>
   <textarea id="bldText" style="min-height:220px" spellcheck="false"></textarea>
   <h3>Building overrides by job card</h3>
   <p class="hint">Beats everything else. Match a job card number or text in the description, e.g. <code>OWAD-152 -> B02 Pipe shop</code>.</p>
@@ -1146,7 +1146,8 @@ function computeSite(){
   const blockOf=j=>{const m=/^[2-5][A-Z](\d\d)/.exec(j.act);if(m)return m[1];const u=(j.unit||'').toUpperCase();if(u&&ub[u])return ub[u];const b=/\b(?:BL|BLK ?|BLOCK ?)(\d{2})\b/i.exec(j.desc);return b?b[1]:''};
   const AB=Object.entries(arrowMap(cfg.actBuildings,false)).sort((a,b)=>b[0].length-a[0].length);
   const actBld=j=>{const x=AB.find(([k])=>j.act.startsWith(k));return x?x[1]:''};
-  const supBld=j=>(j.sup&&bm[j.sup.toLowerCase()])||actBld(j)||(j.sup?'Supervisor not placed':j.released?'No supervisor':'Not released');
+  const STB={unitfab:'B20',unitcons:'B21',blockcons:'B21',po1:'B21',post:'B22',bp:'B21',erect:'Customer (ship erection)'};
+  const supBld=j=>{const m=j.sup&&bm[j.sup.toLowerCase()];if(m&&/^by stage$/i.test(m))return STB[j._st]||actBld(j)||'Supervisor not placed';return m||actBld(j)||(j.sup?'Supervisor not placed':j.released?'No supervisor':'Not released')};
   const JO=Object.entries(arrowMap(cfg.jobBuildings,false)), jobOv=j=>{const x=JO.find(([k])=>j.job.toUpperCase()===k||j.desc.toUpperCase().includes(k));return x?x[1]:''};
   const LOC=locMap(), bldOf=j=>jobOv(j)||(j._b&&LOC[j._b])||supBld(j);
   // pooled budgets: hours on hour cards, spread evenly across the activity's job cards (e.g. 4P pipe spools)
